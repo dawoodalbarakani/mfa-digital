@@ -38,7 +38,10 @@ public static class OrganizationEndpoints
 
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(x => x.Code).Skip((page - 1) * pageSize)
-            .Take(pageSize).Select(x => ToResponse(x)).ToListAsync(cancellationToken);
+            .Take(pageSize).Select(x => new OrganizationUnitResponse(
+                x.Id, x.ParentId, x.Code, x.NameAr, x.NameEn, x.Type.ToString(),
+                x.Status.ToString(), x.CreatedAtUtc, x.UpdatedAtUtc))
+            .ToListAsync(cancellationToken);
         return Results.Ok(new PagedResponse<OrganizationUnitResponse>(items, page, pageSize, total));
     }
 

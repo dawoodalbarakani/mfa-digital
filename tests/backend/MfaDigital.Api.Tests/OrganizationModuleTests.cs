@@ -109,5 +109,33 @@ public sealed class OrganizationModuleTests
         Assert.Equal(HttpStatusCode.Conflict, archive.StatusCode);
     }
 
+    [Fact]
+    public async Task Updating_a_unit_to_be_its_own_descendant_is_rejected()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var rootResponse = await client.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "ROOT", nameAr = "الجذر", nameEn = "Root", type = "Ministry", parentId = (Guid?)null
+        });
+        var root = await rootResponse.Content.ReadFromJsonAsync<CreatedOrganizationUnit>();
+        Assert.NotNull(root);
+
+        var childResponse = await client.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "CHILD", nameAr = "فرع", nameEn = "Child", type = "Department", parentId = root.Id
+        });
+        var child = await childResponse.Content.ReadFromJsonAsync<CreatedOrganizationUnit>();
+        Assert.NotNull(child);
+
+        var update = await client.PutAsJsonAsync($"/api/v1/organization-units/{root.Id}", new
+        {
+            code = "ROOT", nameAr = "الجذر", nameEn = "Root", type = "Ministry", parentId = child.Id
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
+    }
+
     private sealed record CreatedOrganizationUnit(Guid Id);
 }
