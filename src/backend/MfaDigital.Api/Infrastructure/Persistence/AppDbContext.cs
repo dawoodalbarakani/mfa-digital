@@ -5,6 +5,7 @@ using MfaDigital.Api.Modules.Missions.Domain;
 using MfaDigital.Api.Modules.Organizations.Domain;
 using MfaDigital.Api.Modules.CitizenServices.Domain;
 using MfaDigital.Api.Modules.ConsularCases.Domain;
+using MfaDigital.Api.Modules.Operations.Domain;
 
 namespace MfaDigital.Api.Infrastructure.Persistence;
 
@@ -24,6 +25,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CaseReview> CaseReviews => Set<CaseReview>();
     public DbSet<CaseDocumentMetadata> CaseDocumentMetadata => Set<CaseDocumentMetadata>();
     public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
+    public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -162,6 +165,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasOne(x => x.ConsularCase).WithMany(x => x.Documents).HasForeignKey(x => x.ConsularCaseId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.SubmittedByUserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<SlaPolicy>(entity =>
+        {
+            entity.ToTable("operations_sla_policies");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ScopeKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.ScopeKey).IsUnique();
+            entity.HasOne<Mission>().WithMany().HasForeignKey(x => x.MissionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AuditEvent>(entity =>
+        {
+            entity.ToTable("operations_audit_events");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Action).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.EntityType).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(100);
+            entity.HasIndex(x => new { x.MissionId, x.OccurredAtUtc });
+            entity.HasIndex(x => new { x.EntityType, x.EntityId, x.OccurredAtUtc });
+            entity.HasIndex(x => new { x.ActorUserId, x.OccurredAtUtc });
         });
         modelBuilder.Entity<CaseActivity>(entity =>
         {
