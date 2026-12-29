@@ -7,6 +7,7 @@ export function normalizePage(value){
 }
 /** @param {string} status */
 export function statusLabel(status){
+ /** @type {Record<string,string>} */
  const labels={Submitted:"مُقدّم",UnderReview:"قيد المراجعة",AwaitingDocuments:"بانتظار المستندات",Approved:"موافق عليه",Rejected:"مرفوض",Cancelled:"ملغي",Completed:"مكتمل",Open:"مفتوح",Assigned:"تم الإسناد",InReview:"قيد الدراسة",Closed:"مغلق",Active:"نشط",Archived:"مؤرشف"};
  return labels[status]??status;
 }
