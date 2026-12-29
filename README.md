@@ -6,37 +6,43 @@ MFA Digital explores a secure, bilingual digital platform for diplomatic, consul
 
 ## Project status
 
-- Stage: Planning and repository foundation
+- Stage: Planning prototype with API modules and first web dashboard foundation
 - Authorization: Planning only; no official mandate or production access is assumed
-- Backend: ASP.NET Core Web API (C#)
-- Database: PostgreSQL
-- Data access: Entity Framework Core + Npgsql
-- Frontend direction: Next.js, TypeScript, shadcn/ui
+- Backend: ASP.NET Core 10 Web API, C# Minimal APIs
+- Database: PostgreSQL through EF Core + Npgsql
+- Frontend: Next.js App Router, TypeScript, Tailwind CSS v4, shadcn/ui
 - Architecture: Modular monolith with explicit module boundaries
-- Languages: Arabic (RTL) and English
+- Languages: Arabic (RTL default) and English
 
-## Scope at a glance
+## Implemented areas
 
-1. Public information portal and announcements
-2. Directory of diplomatic missions and consular contacts (prototype data only)
-3. Citizen-facing service catalogue, appointment requests, and case tracking
-4. Consular case-management workflows and approvals
-5. Ministry and mission administration, role-based access, audit, and reporting
-6. Integration boundaries for identity, payments, notifications, and external registries
+1. Identity, roles, organization hierarchy, and mission access controls
+2. Bilingual service catalogue and synthetic service requests
+3. Mission-scoped consular case workflows
+4. Operational dashboard, SLA governance, and application audit events
+5. Durable notification outbox, fake-only provider, bounded retries, and hosted worker with stale-lease recovery
+6. Responsive bilingual operations dashboard preview using synthetic data
 
-## Repository structure (planned)
+## Repository structure
 
-```text
-docs/                  Product, architecture, security, roadmap
-src/
-  backend/             ASP.NET Core solution and modular API
-  frontend/            Next.js application
-  building-blocks/     Shared contracts only when justified
-tests/
-  backend/             Unit and integration tests
-  frontend/            UI and end-to-end tests
-infra/                 Local development and deployment configuration
+- `docs/`: product, architecture, security, module, and frontend documentation
+- `src/backend/MfaDigital.Api/`: ASP.NET Core API and modular endpoints
+- `src/frontend/`: Next.js web application
+- `tests/backend/`: API tests
+
+## Local development
+
+Backend: see `docker-compose.yml`, `.env.example`, and `src/backend/MfaDigital.Api`.
+
+Frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
 ```
+
+The frontend dashboard currently displays synthetic preview data and is not wired to live API records. No real citizen data, official integrations, or real email/SMS/push delivery are enabled.
 
 ## Important boundaries
 
@@ -44,10 +50,6 @@ infra/                 Local development and deployment configuration
 - Do not imply official status, publish government branding, or launch public-facing government services without written authorization.
 - Never commit credentials, private keys, production connection strings, personal data, or confidential government documents.
 - The public repository is proprietary and all rights are reserved. Public visibility does not grant permission to reuse, modify, or redistribute the code.
-
-## Getting started
-
-Implementation has not started yet. See [Product Scope](docs/PRODUCT_SCOPE.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), and [Security](docs/SECURITY.md) for the approved planning baseline.
 
 ## License
 

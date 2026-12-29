@@ -8,7 +8,7 @@
 - Lucide icons and semantic HTML.
 
 ## Current state
-The first dashboard is a visual prototype using synthetic, hard-coded preview data. It is not connected to authenticated operational records. The current API authenticates with bearer tokens; do not store access or refresh tokens in localStorage. Before live integration, adopt a backend-for-frontend/session design with HttpOnly, Secure, SameSite cookies, CSRF protection, and a narrowly scoped server-side API client.
+The first dashboard is a visual prototype using synthetic, hard-coded preview data. It is not connected to authenticated operational records. The API currently authenticates with bearer tokens; do not store access or refresh tokens in localStorage. Before live integration, adopt a backend-for-frontend/session design with HttpOnly, Secure, SameSite cookies, CSRF protection, and a narrowly scoped server-side API client.
 
 ## UX requirements
 - Responsive desktop, tablet, and mobile layouts.

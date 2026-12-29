@@ -1,6 +1,6 @@
 # MFA Digital Web
 
-Next.js App Router + TypeScript + shadcn/ui foundation for the independent planning prototype.
+Next.js App Router + TypeScript + Tailwind CSS v4 + shadcn/ui foundation for the independent planning prototype.
 
 ## Local development
 
@@ -17,4 +17,4 @@ npm run typecheck
 npm run build
 ```
 
-The dashboard currently uses clearly synthetic preview data. API-backed screens must use the authenticated API contract; do not place bearer or refresh tokens in localStorage. The API is ASP.NET Core 10 with PostgreSQL / EF Core / Npgsql.
+The dashboard uses clearly synthetic preview data and is not connected to authenticated operational records. The API uses bearer authentication; do not place access or refresh tokens in localStorage. Before live integration, adopt a reviewed backend-for-frontend session design with HttpOnly, Secure, SameSite cookies and CSRF protection.
