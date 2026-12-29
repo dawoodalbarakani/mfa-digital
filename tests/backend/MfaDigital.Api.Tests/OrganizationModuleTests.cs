@@ -17,8 +17,10 @@ namespace MfaDigital.Api.Tests;
 
 public sealed class OrganizationModuleTests
 {
-    private static WebApplicationFactory<Program> CreateFactory() =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    private static WebApplicationFactory<Program> CreateFactory()
+    {
+        var databaseName = $"mfa-tests-{Guid.NewGuid()}";
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
             builder.ConfigureServices(services =>
@@ -28,11 +30,10 @@ public sealed class OrganizationModuleTests
                 services.RemoveAll<AppDbContext>();
                 services.AddAuthentication(options => options.DefaultAuthenticateScheme = "Test")
                     .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { });
-                services.AddDbContext<AppDbContext>(options =>
-                    options.UseInMemoryDatabase($"mfa-tests-{Guid.NewGuid()}"));
+                services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(databaseName));
             });
         });
-
+    }
     [Fact]
     public async Task Organization_unit_can_be_created_and_retrieved()
     {
