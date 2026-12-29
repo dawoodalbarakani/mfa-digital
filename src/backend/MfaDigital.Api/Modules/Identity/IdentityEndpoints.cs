@@ -15,9 +15,9 @@ public static class IdentityEndpoints
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/identity").WithTags("Identity");
-        group.MapPost("/bootstrap", BootstrapAsync).AllowAnonymous();
-        group.MapPost("/login", LoginAsync).AllowAnonymous();
-        group.MapPost("/refresh", RefreshAsync).AllowAnonymous();
+        group.MapPost("/bootstrap", BootstrapAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
+        group.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
+        group.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
         group.MapPost("/users", CreateUserAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
         group.MapGet("/me", MeAsync).RequireAuthorization();
