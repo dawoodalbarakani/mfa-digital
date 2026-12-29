@@ -1,0 +1,3 @@
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+export async function GET(request:Request){const access=(await cookies()).get("mfa_access")?.value;if(!access)return NextResponse.json({message:"يلزم تسجيل الدخول."},{status:401});const base=process.env.MFA_API_BASE_URL;if(!base)return NextResponse.json({message:"لم يتم إعداد عنوان API."},{status:503});const url=new URL("/api/v1/operations/notifications/outbox",base);url.search=new URL(request.url).search;const upstream=await fetch(url,{headers:{authorization:`Bearer ${access}`},cache:"no-store"}).catch(()=>null);if(!upstream)return NextResponse.json({message:"تعذر الاتصال بالخدمة."},{status:502});return NextResponse.json(await upstream.json(),{status:upstream.status});}
