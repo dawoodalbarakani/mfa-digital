@@ -1,6 +1,6 @@
 # Operational administration API
 
-This module exposes aggregate operational reporting and a constrained prototype export.
+This module exposes aggregate operational reporting, a constrained prototype export, SLA policy management, and operational audit queries.
 
 ## Dashboard
 
@@ -19,10 +19,33 @@ This module exposes aggregate operational reporting and a constrained prototype 
 - Hard limit: 500 rows; larger result sets return HTTP 413.
 - CSV values are quoted and embedded quotes are escaped.
 - Beneficiary identifiers, names, contact details, documents, and free-text notes are excluded.
+- Successful exports persist a `ConsularCasesExported` audit event.
+
+## SLA policies and monitoring
+
+- `GET /api/v1/operations/sla/policies` — Administrator and OrganizationManager.
+- `POST /api/v1/operations/sla/policies` — create/update global policy or mission override.
+- Target duration: 1-8760 hours. Warning threshold: 1-99 percent of target duration.
+- Every policy write requires a reason (1-500 characters) and records the actor, action, policy ID, mission scope, UTC timestamp, and request correlation ID.
+- A mission-specific enabled policy overrides the global enabled policy. If neither applies, cases are counted as unconfigured.
+- `GET /api/v1/operations/sla/overview` — authenticated; MissionOfficer and other non-manager roles are restricted to mission claims.
+- Cases are classified as `OnTrack`, `AtRisk`, or `Overdue`; closed cases are excluded. The response includes at most 100 soonest-due cases plus aggregate counts.
+- Due dates are calculated from case creation time using the currently applicable policy. Updating a policy can therefore change due dates for existing open cases.
+
+## Audit events
+
+- `GET /api/v1/operations/audit/events` — Administrator and OrganizationManager only.
+- Supports optional `missionId`, `action`, `page`, and `pageSize` (maximum 100).
+- Records actor, action, entity type/ID, optional mission, reason, correlation ID, and UTC occurrence time.
+- Audit records are append-only through the current application API; there are no update/delete endpoints.
+- This is not tamper-proof or WORM storage. Database administrators can still alter records; database-level immutability, retention, and external archival are future controls.
+
+## Database setup
+
+Apply SQL scripts in order: 001 identity/organization, 002 identity access, 003 citizen services, 004 consular case management, then 005 operational governance.
 
 ## Explicit limitations
 
-- No export audit event is persisted yet; this must be implemented before real records are handled.
-- No date, mission, or status filters are available in this first increment.
-- No SLA calculations, notification delivery, or external integration is included.
-- Prototype data must remain synthetic. The module is not an official government system.
+- No notifications are sent and no external integrations are configured.
+- No date-range or status filters are available for SLA monitoring or exports.
+- All prototype data must remain synthetic. This is not an official government system.
