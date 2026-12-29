@@ -1,0 +1,125 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MfaDigital.Api.Infrastructure.Persistence;
+using Xunit;
+
+namespace MfaDigital.Api.Tests;
+
+public sealed class IdentityModuleTests
+{
+    private static readonly string SigningKey = new string('S', 48);
+    private static readonly string BootstrapKey = new string('B', 48);
+    private static readonly string TestPassword = "Aa1!" + new string('x', 12);
+
+    private static WebApplicationFactory<Program> CreateFactory()
+    {
+        var databaseName = $"identity-tests-{Guid.NewGuid()}";
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Authentication:SigningKey"] = SigningKey,
+                    ["Bootstrap:Key"] = BootstrapKey
+                }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+                services.RemoveAll<AppDbContext>();
+                services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(databaseName));
+            });
+        });
+    }
+
+    [Fact]
+    public async Task Bootstrap_creates_first_administrator_and_closes_afterward()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var first = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new
+        {
+            bootstrapKey = BootstrapKey,
+            email = "admin@example.test",
+            password = TestPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        var second = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new
+        {
+            bootstrapKey = BootstrapKey,
+            email = "second@example.test",
+            password = TestPassword
+        });
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_issues_tokens_and_refresh_rotates_token()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var bootstrap = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new
+        {
+            bootstrapKey = BootstrapKey,
+            email = "admin@example.test",
+            password = TestPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, bootstrap.StatusCode);
+
+        var login = await client.PostAsJsonAsync("/api/v1/identity/login", new
+        {
+            email = "admin@example.test",
+            password = TestPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var loginTokens = await login.Content.ReadFromJsonAsync<TokenDto>();
+        Assert.NotNull(loginTokens);
+        Assert.False(string.IsNullOrWhiteSpace(loginTokens.AccessToken));
+        Assert.False(string.IsNullOrWhiteSpace(loginTokens.RefreshToken));
+
+        var refresh = await client.PostAsJsonAsync("/api/v1/identity/refresh", new { refreshToken = loginTokens.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var rotated = await refresh.Content.ReadFromJsonAsync<TokenDto>();
+        Assert.NotNull(rotated);
+        Assert.NotEqual(loginTokens.RefreshToken, rotated.RefreshToken);
+
+        var reuse = await client.PostAsJsonAsync("/api/v1/identity/refresh", new { refreshToken = loginTokens.RefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Invalid_bootstrap_key_is_rejected()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new
+        {
+            bootstrapKey = new string('Z', 48),
+            email = "admin@example.test",
+            password = TestPassword
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mission_endpoints_reject_anonymous_requests()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/v1/missions");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private sealed record TokenDto(string AccessToken, DateTime AccessTokenExpiresAtUtc, string RefreshToken, DateTime RefreshTokenExpiresAtUtc);
+}
