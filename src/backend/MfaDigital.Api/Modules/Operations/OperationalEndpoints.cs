@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MfaDigital.Api.Infrastructure.Persistence;
-using MfaDigital.Api.Modules.CitizenServices.Domain;
 
 namespace MfaDigital.Api.Modules.Operations;
 
@@ -54,7 +53,7 @@ public static class OperationalEndpoints
         if (cases.Count > maximumRows)
             return Results.Problem("Export exceeds the 500-row safety limit. Apply a narrower filter before retrying.", statusCode: 413);
 
-        static string Csv(string value) => $"\\"{value.Replace("\\"","\\"\\"")}\\"";
+        static string Csv(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
         var output = new StringBuilder();
         output.AppendLine("case_number,mission_id,case_type,status,created_at_utc,updated_at_utc");
         foreach (var item in cases)
