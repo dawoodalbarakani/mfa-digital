@@ -11,11 +11,11 @@ using MfaDigital.Api.Modules.Identity.Services;
 using MfaDigital.Api.Modules.Missions;
 using MfaDigital.Api.Modules.Organizations;
 using MfaDigital.Api.Modules.CitizenServices;
+using MfaDigital.Api.Modules.ConsularCases;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
-
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
@@ -29,36 +29,25 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
 })
-.AddRoles<ApplicationRole>()
-.AddEntityFrameworkStores<AppDbContext>()
-.AddDefaultTokenProviders();
+.AddRoles<ApplicationRole>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options => options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration));
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
-    options.AddPolicy("identity-auth", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+    options.AddPolicy("identity-auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
 });
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
     .AddDbContextCheck<AppDbContext>("postgres", tags: ["ready"]);
-
 var app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapGet("/api/v1", () => Results.Ok(new
 {
-    name = "MFA Digital API",
-    status = "prototype",
+    name = "MFA Digital API", status = "prototype",
     notice = "Independent planning prototype; not an official government service."
 }));
 app.UseRateLimiter();
@@ -68,6 +57,7 @@ app.MapIdentityEndpoints();
 app.MapOrganizationEndpoints();
 app.MapMissionEndpoints();
 app.MapCitizenServiceEndpoints();
+app.MapConsularCaseEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.Run();

@@ -4,6 +4,7 @@ using MfaDigital.Api.Modules.Identity.Domain;
 using MfaDigital.Api.Modules.Missions.Domain;
 using MfaDigital.Api.Modules.Organizations.Domain;
 using MfaDigital.Api.Modules.CitizenServices.Domain;
+using MfaDigital.Api.Modules.ConsularCases.Domain;
 
 namespace MfaDigital.Api.Infrastructure.Persistence;
 
@@ -18,6 +19,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<BeneficiaryProfile> BeneficiaryProfiles => Set<BeneficiaryProfile>();
     public DbSet<ServiceRequest> ServiceRequests => Set<ServiceRequest>();
     public DbSet<ServiceRequestEvent> ServiceRequestEvents => Set<ServiceRequestEvent>();
+    public DbSet<ConsularCase> ConsularCases => Set<ConsularCase>();
+    public DbSet<CaseAssignment> CaseAssignments => Set<CaseAssignment>();
+    public DbSet<CaseReview> CaseReviews => Set<CaseReview>();
+    public DbSet<CaseDocumentMetadata> CaseDocumentMetadata => Set<CaseDocumentMetadata>();
+    public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,12 +54,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasIndex(x => x.CountryCode);
             entity.HasOne(x => x.OrganizationUnit).WithMany().HasForeignKey(x => x.OrganizationUnitId).OnDelete(DeleteBehavior.Restrict);
         });
-        modelBuilder.Entity<ApplicationUser>()
-            .HasOne<OrganizationUnit>()
-            .WithMany()
-            .HasForeignKey(x => x.OrganizationUnitId)
-            .OnDelete(DeleteBehavior.Restrict);
-
+        modelBuilder.Entity<ApplicationUser>().HasOne<OrganizationUnit>().WithMany().HasForeignKey(x => x.OrganizationUnitId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<UserMissionAssignment>(entity =>
         {
             entity.ToTable("identity_user_missions");
@@ -115,6 +116,62 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.Property(x => x.Note).HasMaxLength(2000);
             entity.HasIndex(x => new { x.ServiceRequestId, x.CreatedAtUtc });
             entity.HasOne(x => x.ServiceRequest).WithMany(x => x.Events).HasForeignKey(x => x.ServiceRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ConsularCase>(entity =>
+        {
+            entity.ToTable("consular_cases");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.CaseNumber).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.CaseType).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            entity.HasIndex(x => x.CaseNumber).IsUnique();
+            entity.HasIndex(x => x.ServiceRequestId).IsUnique();
+            entity.HasIndex(x => new { x.MissionId, x.Status, x.CreatedAtUtc });
+            entity.HasOne(x => x.ServiceRequest).WithMany().HasForeignKey(x => x.ServiceRequestId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Mission>().WithMany().HasForeignKey(x => x.MissionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<CaseAssignment>(entity =>
+        {
+            entity.ToTable("consular_case_assignments");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.ConsularCaseId, x.UnassignedAtUtc });
+            entity.HasOne(x => x.ConsularCase).WithMany(x => x.Assignments).HasForeignKey(x => x.ConsularCaseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.AssignedUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.AssignedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<CaseReview>(entity =>
+        {
+            entity.ToTable("consular_case_reviews");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.Notes).HasMaxLength(4000).IsRequired();
+            entity.HasIndex(x => new { x.ConsularCaseId, x.CreatedAtUtc });
+            entity.HasOne(x => x.ConsularCase).WithMany(x => x.Reviews).HasForeignKey(x => x.ConsularCaseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewerUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<CaseDocumentMetadata>(entity =>
+        {
+            entity.ToTable("consular_case_document_metadata");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.DocumentTypeCode).HasMaxLength(48).IsRequired();
+            entity.Property(x => x.FileName).HasMaxLength(255).IsRequired();
+            entity.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.ReviewNote).HasMaxLength(2000);
+            entity.HasIndex(x => new { x.ConsularCaseId, x.DocumentTypeCode });
+            entity.HasOne(x => x.ConsularCase).WithMany(x => x.Documents).HasForeignKey(x => x.ConsularCaseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.SubmittedByUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<CaseActivity>(entity =>
+        {
+            entity.ToTable("consular_case_activities");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ActivityType).HasMaxLength(48).IsRequired();
+            entity.Property(x => x.Description).HasMaxLength(2000).IsRequired();
+            entity.HasIndex(x => new { x.ConsularCaseId, x.CreatedAtUtc });
+            entity.HasOne(x => x.ConsularCase).WithMany(x => x.Activities).HasForeignKey(x => x.ConsularCaseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ActorUserId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
