@@ -9,7 +9,7 @@ Provides local prototype authentication and authorization for the planning platf
 - 15-minute signed JWT access tokens.
 - 14-day opaque refresh tokens, stored only as SHA-256 hashes and rotated on refresh.
 - Logout revokes active refresh tokens for the account.
-- Administrator-only user provisioning with role, organization-unit and mission assignments.
+- Administrator-only user provisioning, paginated user listing, role/access updates, account disablement, and organization-unit/mission assignment management.
 - JWT claims include the user's roles, organization-unit ID and assigned mission IDs.
 - Organization endpoints require Administrator or OrganizationManager.
 - Mission endpoints require authentication. Mission list and detail reads are filtered by mission assignments unless the caller is Administrator or OrganizationManager. Mission writes require Administrator or OrganizationManager.
@@ -34,6 +34,8 @@ The value in appsettings.json is for local development only and must be overridd
 - `POST /api/v1/identity/refresh`
 - `POST /api/v1/identity/logout` (authenticated)
 - `POST /api/v1/identity/users` (Administrator)
+- `GET /api/v1/identity/users?page=1&pageSize=20` (Administrator)
+- `PUT /api/v1/identity/users/{id}/access` (Administrator)
 - `GET /api/v1/identity/me` (authenticated)
 
 ## PostgreSQL
