@@ -33,7 +33,9 @@
 ## Phase 7 — Operational administration and integrations
 - [x] Mission-scoped operational dashboard with service-request and consular-case status totals.
 - [x] Role-restricted, PII-minimized CSV export for consular cases with a hard 500-row limit.
-- Remaining: immutable audit architecture for exports and administrative actions, filters and date ranges, SLA monitoring, notification outbox/adapters, and integration test doubles. External production systems remain disabled absent authorization.
+- [x] Append-only application-level audit events for SLA policy changes and successful CSV exports, with actor, action, target, mission, reason, timestamp, and correlation ID.
+- [x] Configurable global and mission-specific consular-case SLA policies with at-risk/overdue monitoring and mission-scoped overview.
+- Remaining: database-enforced audit immutability/retention, filters and date ranges, notification outbox/adapters, and integration test doubles. External production systems remain disabled absent authorization.
 
 ## Phase 8 — Security, resilience, and release readiness
 - Planned: threat model, dependency/secret scanning, penetration-test plan, backup/restore drill, observability, load tests, accessibility audit, and deployment runbooks.
