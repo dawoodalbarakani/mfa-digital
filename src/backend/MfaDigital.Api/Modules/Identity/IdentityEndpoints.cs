@@ -20,6 +20,8 @@ public static class IdentityEndpoints
         group.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
         group.MapPost("/users", CreateUserAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
+        group.MapGet("/users", ListUsersAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
+        group.MapPut("/users/{id:guid}/access", UpdateUserAccessAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
         group.MapGet("/me", MeAsync).RequireAuthorization();
         return app;
     }
@@ -138,6 +140,79 @@ public static class IdentityEndpoints
         }
         return Results.Created($"/api/v1/identity/users/{user.Id}",
             new UserResponse(user.Id, user.Email!, user.IsEnabled, [request.Role], user.OrganizationUnitId, request.MissionIds?.Distinct().ToArray() ?? []));
+    }
+
+    private static async Task<IResult> ListUsersAsync(
+        int page, int pageSize, UserManager<ApplicationUser> users, AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (page < 1 || pageSize is < 1 or > 100)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["pagination"] = ["Page must be positive and pageSize must be between 1 and 100."]
+            });
+
+        var query = users.Users.AsNoTracking().OrderBy(x => x.Email);
+        var total = await query.CountAsync(cancellationToken);
+        var pageUsers = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+        var ids = pageUsers.Select(x => x.Id).ToArray();
+        var assignments = await db.UserMissionAssignments.AsNoTracking()
+            .Where(x => ids.Contains(x.UserId)).ToListAsync(cancellationToken);
+        var items = new List<UserResponse>();
+        foreach (var user in pageUsers)
+        {
+            var roles = await users.GetRolesAsync(user);
+            var missionIds = assignments.Where(x => x.UserId == user.Id).Select(x => x.MissionId).ToArray();
+            items.Add(new UserResponse(user.Id, user.Email ?? string.Empty, user.IsEnabled,
+                roles.ToArray(), user.OrganizationUnitId, missionIds));
+        }
+        return Results.Ok(new PagedUsersResponse(items, page, pageSize, total));
+    }
+
+    private static async Task<IResult> UpdateUserAccessAsync(
+        Guid id, UpdateUserAccessRequest request, UserManager<ApplicationUser> users,
+        AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!SupportedRoles.Contains(request.Role, StringComparer.Ordinal))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["role"] = ["Unsupported role."] });
+
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null) return Results.NotFound();
+
+        if (request.OrganizationUnitId is Guid unitId &&
+            !await db.OrganizationUnits.AnyAsync(x => x.Id == unitId &&
+                x.Status == MfaDigital.Api.Modules.Organizations.Domain.RecordStatus.Active, cancellationToken))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["organizationUnitId"] = ["Active organization unit was not found."] });
+
+        var missionIds = request.MissionIds?.Distinct().ToArray() ?? [];
+        var activeMissionCount = await db.Missions.CountAsync(x => missionIds.Contains(x.Id) &&
+            x.Status == MfaDigital.Api.Modules.Organizations.Domain.RecordStatus.Active, cancellationToken);
+        if (activeMissionCount != missionIds.Length)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["missionIds"] = ["One or more missions do not exist or are inactive."] });
+
+        var currentRoles = await users.GetRolesAsync(user);
+        var removeResult = await users.RemoveFromRolesAsync(user, currentRoles);
+        if (!removeResult.Succeeded) return IdentityErrors(removeResult);
+        var addResult = await users.AddToRoleAsync(user, request.Role);
+        if (!addResult.Succeeded) return IdentityErrors(addResult);
+
+        user.IsEnabled = request.IsEnabled;
+        user.OrganizationUnitId = request.OrganizationUnitId;
+        var updateResult = await users.UpdateAsync(user);
+        if (!updateResult.Succeeded) return IdentityErrors(updateResult);
+
+        var currentAssignments = await db.UserMissionAssignments.Where(x => x.UserId == user.Id).ToListAsync(cancellationToken);
+        db.UserMissionAssignments.RemoveRange(currentAssignments);
+        foreach (var missionId in missionIds)
+            db.UserMissionAssignments.Add(new UserMissionAssignment { UserId = user.Id, MissionId = missionId });
+
+        var activeTokens = await db.RefreshTokens.Where(x => x.UserId == user.Id && x.RevokedAtUtc == null)
+            .ToListAsync(cancellationToken);
+        foreach (var token in activeTokens) token.RevokedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Results.Ok(new UserResponse(user.Id, user.Email ?? string.Empty, user.IsEnabled,
+            [request.Role], user.OrganizationUnitId, missionIds));
     }
 
     private static async Task<IResult> MeAsync(
