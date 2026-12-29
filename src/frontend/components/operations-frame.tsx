@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {Activity,Bell,BriefcaseBusiness,ClipboardList,FileText,Globe2,LayoutDashboard,ShieldCheck} from "lucide-react";
+import {Activity,Bell,BriefcaseBusiness,ClipboardList,Globe2,LayoutDashboard,ShieldCheck} from "lucide-react";
 import type {ReactNode} from "react";
 const links=[{href:"/dashboard",label:"نظرة عامة",icon:LayoutDashboard},{href:"/dashboard/missions",label:"دليل البعثات",icon:Globe2},{href:"/dashboard/requests",label:"طلبات الخدمات",icon:ClipboardList},{href:"/dashboard/cases",label:"الملفات القنصلية",icon:BriefcaseBusiness},{href:"/dashboard/notifications",label:"مركز الإشعارات",icon:Bell}];
 export function OperationsFrame({title,subtitle,active,children}:{title:string;subtitle:string;active:string;children:ReactNode}){
