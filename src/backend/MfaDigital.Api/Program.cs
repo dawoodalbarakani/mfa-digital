@@ -34,6 +34,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<NotificationOutboxDispatcher>();
 builder.Services.AddSingleton<INotificationFakeProvider, FakeNotificationProvider>();
+builder.Services.AddHostedService<NotificationOutboxBackgroundService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options => options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration));
 builder.Services.AddAuthorization();

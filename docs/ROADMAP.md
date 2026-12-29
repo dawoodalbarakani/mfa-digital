@@ -31,15 +31,16 @@
 - Remaining: configurable document requirement catalogue, secure document storage/scanning, SLA management, and PostgreSQL integration tests.
 
 ## Phase 7 — Operational administration and integrations
-- [x] Mission-scoped operational dashboard with service-request and consular-case status totals.
-- [x] Role-restricted, PII-minimized CSV export for consular cases with a hard 500-row limit.
-- [x] Append-only application-level audit events for SLA policy changes and successful CSV exports, with actor, action, target, mission, reason, timestamp, and correlation ID.
-- [x] Configurable global and mission-specific consular-case SLA policies with at-risk/overdue monitoring and mission-scoped overview.
-- [x] Durable notification outbox with idempotency keys, mission-scoped listing, bounded retry scheduling, delivery attempt history, and dead-letter state.
+- [x] Mission-scoped operational dashboard, guarded CSV export, audit events, configurable SLA policies, and durable notification outbox.
 - [x] Fake notification provider only; no real email, SMS, push, or external integration is enabled.
-- Remaining: worker scheduling/claim loop, provider integrations, database-enforced audit immutability/retention, and PostgreSQL integration/concurrency tests. External production systems remain disabled absent authorization.
+- [x] Hosted outbox polling worker with bounded batches, optimistic concurrency claims, and stale-processing lease recovery.
+- Remaining: PostgreSQL concurrency/recovery integration tests, provider integrations, database-enforced audit immutability/retention. External production systems remain disabled absent authorization.
 
-## Phase 8 — Security, resilience, and release readiness
+## Phase 8 — Frontend foundation
+- [x] Next.js App Router, TypeScript, Tailwind CSS v4, shadcn/ui configuration, RTL-first shell, and responsive operations dashboard preview.
+- Remaining: authenticated API session strategy, live API-backed module screens, browser E2E tests, and accessibility review with assistive technology.
+
+## Phase 9 — Security, resilience, and release readiness
 - Planned: threat model, dependency/secret scanning, penetration-test plan, backup/restore drill, observability, load tests, accessibility audit, and deployment runbooks.
 
 ## Execution policy

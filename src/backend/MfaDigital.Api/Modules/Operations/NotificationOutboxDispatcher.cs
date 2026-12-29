@@ -29,6 +29,7 @@ public sealed class NotificationOutboxDispatcher(AppDbContext db, INotificationF
             return message;
 
         message.Status = NotificationOutboxStatus.Processing;
+        message.ProcessingAtUtc = nowUtc;
         message.Version = Guid.NewGuid();
         try
         {
@@ -51,6 +52,7 @@ public sealed class NotificationOutboxDispatcher(AppDbContext db, INotificationF
             OccurredAtUtc = nowUtc
         });
 
+        message.ProcessingAtUtc = null;
         if (result.Accepted)
         {
             message.Status = NotificationOutboxStatus.Sent;

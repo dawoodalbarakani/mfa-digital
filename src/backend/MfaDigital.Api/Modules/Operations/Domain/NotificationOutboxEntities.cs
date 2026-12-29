@@ -21,6 +21,7 @@ public sealed class NotificationOutboxMessage
     public int AttemptCount { get; set; }
     public int MaxAttempts { get; set; } = 5;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ProcessingAtUtc { get; set; }
     public DateTime? NextAttemptAtUtc { get; set; }
     public DateTime? SentAtUtc { get; set; }
     public string? LastError { get; set; }
