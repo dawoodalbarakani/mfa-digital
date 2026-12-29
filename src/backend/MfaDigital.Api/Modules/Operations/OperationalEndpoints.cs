@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MfaDigital.Api.Infrastructure.Persistence;
+using MfaDigital.Api.Modules.Operations.Domain;
 
 namespace MfaDigital.Api.Modules.Operations;
 
@@ -42,7 +43,7 @@ public static class OperationalEndpoints
             DateTime.UtcNow));
     }
 
-    private static async Task<IResult> ExportCasesAsync(AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> ExportCasesAsync(AppDbContext db, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
     {
         const int maximumRows = 500;
         var cases = await db.ConsularCases.AsNoTracking()
@@ -65,6 +66,17 @@ public static class OperationalEndpoints
                 .Append(Csv(item.CreatedAtUtc.ToString("O"))).Append(',')
                 .Append(Csv(item.UpdatedAtUtc.ToString("O"))).AppendLine();
         }
+        if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
+            return Results.Unauthorized();
+        db.AuditEvents.Add(new AuditEvent
+        {
+            ActorUserId = actor,
+            Action = "ConsularCasesExported",
+            EntityType = "ConsularCase",
+            Reason = $"CSV export generated with {cases.Count} rows (maximum 500).",
+            CorrelationId = http.TraceIdentifier
+        });
+        await db.SaveChangesAsync(ct);
         return Results.File(Encoding.UTF8.GetBytes(output.ToString()), "text/csv; charset=utf-8", "consular-cases.csv");
     }
 

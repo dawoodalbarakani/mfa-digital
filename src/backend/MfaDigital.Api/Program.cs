@@ -60,6 +60,7 @@ app.MapMissionEndpoints();
 app.MapCitizenServiceEndpoints();
 app.MapConsularCaseEndpoints();
 app.MapOperationalEndpoints();
+app.MapSlaAuditEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.Run();
