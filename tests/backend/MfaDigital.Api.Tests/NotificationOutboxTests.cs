@@ -99,6 +99,27 @@ public sealed class NotificationOutboxTests
         using var verify = factory.Services.CreateScope();
         var dbVerify = verify.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal("Accepted", (await dbVerify.NotificationDeliveryAttempts.SingleAsync()).Outcome);
+        Assert.Null((await dbVerify.NotificationOutboxMessages.SingleAsync()).ProcessingAtUtc);
+    }
+
+    [Fact]
+    public async Task Dispatcher_sets_processing_lease_before_provider_call_and_clears_it_after_acceptance()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"lease-{Guid.NewGuid()}").Options;
+        await using var db = new AppDbContext(options);
+        var message = NewMessage(Guid.NewGuid(), "processing-lease-key");
+        db.NotificationOutboxMessages.Add(message);
+        await db.SaveChangesAsync();
+        var provider = new LeaseObservingFakeProvider();
+        var dispatcher = new NotificationOutboxDispatcher(db, provider);
+        var startedAt = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = await dispatcher.DispatchAsync(message.Id, startedAt, CancellationToken.None);
+
+        Assert.Equal(startedAt, provider.ObservedProcessingAtUtc);
+        Assert.Equal(NotificationOutboxStatus.Sent, result!.Status);
+        Assert.Null(result.ProcessingAtUtc);
     }
 
     [Fact]
@@ -202,6 +223,17 @@ public sealed class NotificationOutboxTests
     {
         public Task<FakeDeliveryResult> DeliverAsync(NotificationOutboxMessage message, CancellationToken cancellationToken) =>
             Task.FromResult(new FakeDeliveryResult(false, "Synthetic provider failure"));
+    }
+
+    private sealed class LeaseObservingFakeProvider : INotificationFakeProvider
+    {
+        public DateTime? ObservedProcessingAtUtc { get; private set; }
+
+        public Task<FakeDeliveryResult> DeliverAsync(NotificationOutboxMessage message, CancellationToken cancellationToken)
+        {
+            ObservedProcessingAtUtc = message.ProcessingAtUtc;
+            return Task.FromResult(new FakeDeliveryResult(true));
+        }
     }
 
     private sealed record OutboxMessageDto(Guid Id, Guid MissionId, string EventType, string Channel,
