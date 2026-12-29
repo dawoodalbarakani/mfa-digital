@@ -75,6 +75,58 @@ public sealed class NotificationOutboxTests
     }
 
     [Fact]
+    public async Task Fake_dispatch_marks_message_sent_and_records_delivery_attempt()
+    {
+        using var factory = CreateFactory();
+        var missionId = Guid.NewGuid();
+        var message = NewMessage(missionId, "dispatch-test-key");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.NotificationOutboxMessages.Add(message);
+            await db.SaveChangesAsync();
+        }
+
+        using var client = CreateClient(factory, "Administrator");
+        var response = await client.PostAsync($"/api/v1/operations/notifications/outbox/{message.Id}/dispatch", null);
+        var body = await response.Content.ReadFromJsonAsync<OutboxMessageDto>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(body);
+        Assert.Equal("Sent", body.Status);
+        Assert.Equal(1, body.AttemptCount);
+        using var verify = factory.Services.CreateScope();
+        var dbVerify = verify.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal("Accepted", (await dbVerify.NotificationDeliveryAttempts.SingleAsync()).Outcome);
+    }
+
+    [Fact]
+    public async Task Dispatcher_retries_with_backoff_and_moves_to_dead_letter_at_attempt_limit()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"retry-{Guid.NewGuid()}").Options;
+        await using var db = new AppDbContext(options);
+        var message = NewMessage(Guid.NewGuid(), "retry-dead-letter-key");
+        message.MaxAttempts = 2;
+        db.NotificationOutboxMessages.Add(message);
+        await db.SaveChangesAsync();
+        var dispatcher = new NotificationOutboxDispatcher(db, new AlwaysFailingFakeProvider());
+        var start = DateTime.UtcNow;
+
+        var first = await dispatcher.DispatchAsync(message.Id, start, CancellationToken.None);
+        Assert.Equal(NotificationOutboxStatus.RetryScheduled, first!.Status);
+        Assert.Equal(start.AddMinutes(1), first.NextAttemptAtUtc);
+
+        var tooEarly = await dispatcher.DispatchAsync(message.Id, start.AddSeconds(30), CancellationToken.None);
+        Assert.Equal(1, tooEarly!.AttemptCount);
+
+        var second = await dispatcher.DispatchAsync(message.Id, start.AddMinutes(1), CancellationToken.None);
+        Assert.Equal(NotificationOutboxStatus.DeadLetter, second!.Status);
+        Assert.Equal(2, second.AttemptCount);
+        Assert.Equal(2, await db.NotificationDeliveryAttempts.CountAsync());
+    }
+
+    [Fact]
     public async Task Mission_officer_can_only_list_messages_for_assigned_missions()
     {
         using var factory = CreateFactory();
@@ -143,6 +195,12 @@ public sealed class NotificationOutboxTests
                 services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(name));
             });
         });
+    }
+
+    private sealed class AlwaysFailingFakeProvider : INotificationFakeProvider
+    {
+        public Task<FakeDeliveryResult> DeliverAsync(NotificationOutboxMessage message, CancellationToken cancellationToken) =>
+            Task.FromResult(new FakeDeliveryResult(false, "Synthetic provider failure"));
     }
 
     private sealed record OutboxMessageDto(Guid Id, Guid MissionId, string EventType, string Channel,

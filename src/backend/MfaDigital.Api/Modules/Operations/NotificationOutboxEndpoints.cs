@@ -38,9 +38,6 @@ public static class NotificationOutboxEndpoints
             {
                 ["notification"] = ["A valid mission, supported event and channel, 8-128 character idempotency key, and JSON payload up to 4096 characters are required."]
             });
-        if (!await db.Missions.AnyAsync(x => x.Id == request.MissionId, ct))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["missionId"] = ["Mission does not exist."] });
-
         var key = request.IdempotencyKey.Trim();
         var existing = await db.NotificationOutboxMessages.FirstOrDefaultAsync(x => x.IdempotencyKey == key, ct);
         if (existing is not null)
