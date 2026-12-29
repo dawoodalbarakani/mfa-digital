@@ -34,6 +34,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<NotificationOutboxDispatcher>();
 builder.Services.AddSingleton<INotificationFakeProvider, FakeNotificationProvider>();
+builder.Services.AddHostedService<NotificationOutboxWorker>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options => options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration));
 builder.Services.AddAuthorization();
@@ -48,11 +49,7 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>("postgres", tags: ["ready"]);
 var app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-app.MapGet("/api/v1", () => Results.Ok(new
-{
-    name = "MFA Digital API", status = "prototype",
-    notice = "Independent planning prototype; not an official government service."
-}));
+app.MapGet("/api/v1", () => Results.Ok(new { name = "MFA Digital API", status = "prototype", notice = "Independent planning prototype; not an official government service." }));
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

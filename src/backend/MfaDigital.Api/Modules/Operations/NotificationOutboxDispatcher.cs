@@ -5,12 +5,10 @@ using MfaDigital.Api.Modules.Operations.Domain;
 namespace MfaDigital.Api.Modules.Operations;
 
 public sealed record FakeDeliveryResult(bool Accepted, string? FailureReason = null);
-
 public interface INotificationFakeProvider
 {
     Task<FakeDeliveryResult> DeliverAsync(NotificationOutboxMessage message, CancellationToken cancellationToken);
 }
-
 public sealed class FakeNotificationProvider : INotificationFakeProvider
 {
     public Task<FakeDeliveryResult> DeliverAsync(NotificationOutboxMessage message, CancellationToken cancellationToken) =>
@@ -19,24 +17,35 @@ public sealed class FakeNotificationProvider : INotificationFakeProvider
 
 public sealed class NotificationOutboxDispatcher(AppDbContext db, INotificationFakeProvider provider)
 {
-    public async Task<NotificationOutboxMessage?> DispatchAsync(Guid id, DateTime nowUtc, CancellationToken ct)
+    public Task<NotificationOutboxMessage?> DispatchAsync(Guid id, DateTime nowUtc, CancellationToken ct) =>
+        DispatchCoreAsync(id, nowUtc, false, ct);
+
+    public Task<NotificationOutboxMessage?> DispatchClaimedAsync(Guid id, DateTime nowUtc, CancellationToken ct) =>
+        DispatchCoreAsync(id, nowUtc, true, ct);
+
+    private async Task<NotificationOutboxMessage?> DispatchCoreAsync(Guid id, DateTime nowUtc, bool claimed, CancellationToken ct)
     {
         var message = await db.NotificationOutboxMessages.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (message is null) return null;
-        if (message.Status is not (NotificationOutboxStatus.Pending or NotificationOutboxStatus.RetryScheduled))
-            return message;
-        if (message.NextAttemptAtUtc.HasValue && message.NextAttemptAtUtc.Value > nowUtc)
-            return message;
 
-        message.Status = NotificationOutboxStatus.Processing;
-        message.Version = Guid.NewGuid();
-        try
+        if (claimed)
         {
-            await db.SaveChangesAsync(ct);
+            if (message.Status != NotificationOutboxStatus.Processing) return message;
         }
-        catch (DbUpdateConcurrencyException)
+        else
         {
-            return await db.NotificationOutboxMessages.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (message.Status is not (NotificationOutboxStatus.Pending or NotificationOutboxStatus.RetryScheduled))
+                return message;
+            if (message.NextAttemptAtUtc.HasValue && message.NextAttemptAtUtc.Value > nowUtc)
+                return message;
+            message.Status = NotificationOutboxStatus.Processing;
+            message.ProcessingStartedAtUtc = nowUtc;
+            message.Version = Guid.NewGuid();
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException)
+            {
+                return await db.NotificationOutboxMessages.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            }
         }
 
         var result = await provider.DeliverAsync(message, ct);
@@ -50,6 +59,7 @@ public sealed class NotificationOutboxDispatcher(AppDbContext db, INotificationF
             FailureReason = result.Accepted ? null : SafeFailure(result.FailureReason),
             OccurredAtUtc = nowUtc
         });
+        message.ProcessingStartedAtUtc = null;
 
         if (result.Accepted)
         {
