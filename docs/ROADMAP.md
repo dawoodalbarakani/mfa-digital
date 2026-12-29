@@ -27,17 +27,14 @@
 - Remaining: document storage pipeline, applicant self-service, appointments, notifications, and configurable service workflows.
 
 ## Phase 6 — Consular case management
-- [x] One-to-one case opening from service requests, mission-scoped queues, assignment history, reviews, supervisor decisions, document metadata review, and activity history.
-- Remaining: configurable document requirement catalogue, secure document storage/scanning, SLA management, and PostgreSQL integration tests.
+- [x] Case opening, mission-scoped queues, assignment, reviews, decisions, document metadata review, and activity history.
+- Remaining: configurable document requirements, secure storage/scanning, SLA management, and PostgreSQL integration tests.
 
 ## Phase 7 — Operational administration and integrations
-- [x] Mission-scoped operational dashboard with service-request and consular-case status totals.
-- [x] Role-restricted, PII-minimized CSV export for consular cases with a hard 500-row limit.
-- [x] Append-only application-level audit events for SLA policy changes and successful CSV exports, with actor, action, target, mission, reason, timestamp, and correlation ID.
-- [x] Configurable global and mission-specific consular-case SLA policies with at-risk/overdue monitoring and mission-scoped overview.
-- [x] Durable notification outbox with idempotency keys, mission-scoped listing, bounded retry scheduling, delivery attempt history, and dead-letter state.
-- [x] Fake notification provider only; no real email, SMS, push, or external integration is enabled.
-- Remaining: worker scheduling/claim loop, provider integrations, database-enforced audit immutability/retention, and PostgreSQL integration/concurrency tests. External production systems remain disabled absent authorization.
+- [x] Operational dashboard API, audit trail, SLA policies, and durable notification outbox.
+- [x] Fake-only delivery provider and bounded retry state machine.
+- [x] Initial Next.js Arabic RTL operations console with BFF authentication and outbox management.
+- Remaining: automatic worker scheduling/claim loop, PostgreSQL concurrency integration tests, analytics aggregation, and provider integrations (disabled).
 
 ## Phase 8 — Security, resilience, and release readiness
 - Planned: threat model, dependency/secret scanning, penetration-test plan, backup/restore drill, observability, load tests, accessibility audit, and deployment runbooks.
