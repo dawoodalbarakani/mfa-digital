@@ -42,3 +42,12 @@ No official branding, public government service launch, production deployment, o
 - Successful CSV exports and SLA policy changes are recorded in an append-only application audit table. The current application exposes no update/delete endpoints for audit rows; this is not tamper-proof storage and does not prevent privileged database operators from changing records.
 - Audit access is restricted to Administrator and OrganizationManager. Audit reasons and metadata must not contain credentials, personal data, or confidential case content.
 - SLA policy configuration and monitoring are prototype-only. Policies can be global or overridden per mission; due dates are calculated from case creation time using the currently applicable policy, so policy edits can affect existing open cases. Do not use this prototype for real or confidential records.
+
+
+## Notification outbox (prototype)
+- Notification payloads are synthetic template metadata only; do not include names, contact details, identity data, document contents, case notes, credentials, or other personal/confidential data.
+- Enqueue validates event type, channel, JSON syntax, payload size, and an idempotency key. The database enforces unique idempotency keys.
+- Delivery uses a fake provider that records acceptance without sending email, SMS, push notifications, or network requests.
+- Attempts are bounded (five by default), with exponential retry scheduling and a dead-letter state. Dispatch claiming uses an EF concurrency token; production-grade PostgreSQL worker locking and crash recovery still require integration testing.
+- Delivery is at-least-once in the face of process failure between provider acceptance and state persistence; do not describe it as exactly-once delivery.
+- Management access is role-restricted; mission-scoped readers see only their assigned missions. The API does not expose payload contents in list responses.

@@ -35,7 +35,9 @@
 - [x] Role-restricted, PII-minimized CSV export for consular cases with a hard 500-row limit.
 - [x] Append-only application-level audit events for SLA policy changes and successful CSV exports, with actor, action, target, mission, reason, timestamp, and correlation ID.
 - [x] Configurable global and mission-specific consular-case SLA policies with at-risk/overdue monitoring and mission-scoped overview.
-- Remaining: database-enforced audit immutability/retention, filters and date ranges, notification outbox/adapters, and integration test doubles. External production systems remain disabled absent authorization.
+- [x] Durable notification outbox with idempotency keys, mission-scoped listing, bounded retry scheduling, delivery attempt history, and dead-letter state.
+- [x] Fake notification provider only; no real email, SMS, push, or external integration is enabled.
+- Remaining: worker scheduling/claim loop, provider integrations, database-enforced audit immutability/retention, and PostgreSQL integration/concurrency tests. External production systems remain disabled absent authorization.
 
 ## Phase 8 — Security, resilience, and release readiness
 - Planned: threat model, dependency/secret scanning, penetration-test plan, backup/restore drill, observability, load tests, accessibility audit, and deployment runbooks.
