@@ -1,0 +1,164 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MfaDigital.Api.Infrastructure.Persistence;
+using MfaDigital.Api.Modules.Identity.Contracts;
+using MfaDigital.Api.Modules.Identity.Domain;
+using MfaDigital.Api.Modules.Identity.Services;
+
+namespace MfaDigital.Api.Modules.Identity;
+
+public static class IdentityEndpoints
+{
+    private static readonly string[] SupportedRoles = ["Administrator", "OrganizationManager", "MissionOfficer", "ReadOnly"];
+
+    public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/v1/identity").WithTags("Identity");
+        group.MapPost("/bootstrap", BootstrapAsync).AllowAnonymous();
+        group.MapPost("/login", LoginAsync).AllowAnonymous();
+        group.MapPost("/refresh", RefreshAsync).AllowAnonymous();
+        group.MapPost("/logout", LogoutAsync).RequireAuthorization();
+        group.MapPost("/users", CreateUserAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
+        group.MapGet("/me", MeAsync).RequireAuthorization();
+        return app;
+    }
+
+    private static async Task<IResult> BootstrapAsync(
+        BootstrapAdminRequest request, IConfiguration configuration,
+        UserManager<ApplicationUser> users, RoleManager<ApplicationRole> roles,
+        TokenService tokens, CancellationToken cancellationToken)
+    {
+        var expected = configuration["Bootstrap:Key"];
+        if (string.IsNullOrWhiteSpace(expected) || !CryptographicEquals(expected, request.BootstrapKey))
+            return Results.Unauthorized();
+        if (await users.Users.AnyAsync(cancellationToken))
+            return Results.Conflict(new { code = "bootstrap_closed", message = "Initial administrator setup has already been completed." });
+        if (string.IsNullOrWhiteSpace(request.Email) || request.Email.Length > 256 || !IsStrongPassword(request.Password))
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["credentials"] = ["A valid email and a password of at least 12 characters with upper, lower, digit, and symbol are required."]
+            });
+
+        foreach (var roleName in SupportedRoles)
+            if (!await roles.RoleExistsAsync(roleName))
+                await roles.CreateAsync(new ApplicationRole(roleName));
+
+        var user = new ApplicationUser { UserName = request.Email.Trim(), Email = request.Email.Trim(), EmailConfirmed = true };
+        var created = await users.CreateAsync(user, request.Password);
+        if (!created.Succeeded) return IdentityErrors(created);
+        await users.AddToRoleAsync(user, "Administrator");
+        var issued = await tokens.IssueAsync(user, ["Administrator"], cancellationToken);
+        return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> LoginAsync(
+        LoginRequest request, UserManager<ApplicationUser> users, TokenService tokens,
+        CancellationToken cancellationToken)
+    {
+        var user = await users.FindByEmailAsync(request.Email.Trim());
+        if (user is null || !user.IsEnabled || !await users.CheckPasswordAsync(user, request.Password))
+            return Results.Unauthorized();
+        var roles = await users.GetRolesAsync(user);
+        var issued = await tokens.IssueAsync(user, roles, cancellationToken);
+        return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> RefreshAsync(
+        RefreshRequest request, AppDbContext db, UserManager<ApplicationUser> users,
+        TokenService tokens, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken)) return Results.Unauthorized();
+        var hash = TokenService.Hash(request.RefreshToken);
+        var stored = await db.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
+        if (stored is null || stored.RevokedAtUtc is not null || stored.ExpiresAtUtc <= DateTime.UtcNow)
+            return Results.Unauthorized();
+
+        var user = await users.FindByIdAsync(stored.UserId.ToString());
+        if (user is null || !user.IsEnabled) return Results.Unauthorized();
+        stored.RevokedAtUtc = DateTime.UtcNow;
+        var roles = await users.GetRolesAsync(user);
+        var issued = await tokens.IssueAsync(user, roles, cancellationToken);
+        stored.ReplacedByTokenId = await db.RefreshTokens
+            .Where(x => x.UserId == user.Id && x.TokenHash == TokenService.Hash(issued.Refresh))
+            .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> LogoutAsync(
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var active = await db.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAtUtc == null)
+            .ToListAsync(cancellationToken);
+        foreach (var token in active) token.RevokedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> CreateUserAsync(
+        CreateUserRequest request, UserManager<ApplicationUser> users,
+        AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) || !IsStrongPassword(request.Password) ||
+            !SupportedRoles.Contains(request.Role, StringComparer.Ordinal))
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["user"] = ["Email, strong password, and a supported role are required."]
+            });
+        var user = new ApplicationUser
+        {
+            UserName = request.Email.Trim(),
+            Email = request.Email.Trim(),
+            OrganizationUnitId = request.OrganizationUnitId
+        };
+        var result = await users.CreateAsync(user, request.Password);
+        if (!result.Succeeded) return IdentityErrors(result);
+        await users.AddToRoleAsync(user, request.Role);
+        if (request.MissionIds is not null)
+        {
+            foreach (var missionId in request.MissionIds.Distinct())
+            {
+                var exists = await db.Missions.AnyAsync(x => x.Id == missionId && x.Status == MfaDigital.Api.Modules.Organizations.Domain.RecordStatus.Active, cancellationToken);
+                if (!exists)
+                {
+                    await users.DeleteAsync(user);
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["missionIds"] = [$"Mission {missionId} does not exist or is inactive."] });
+                }
+                db.UserMissionAssignments.Add(new UserMissionAssignment { UserId = user.Id, MissionId = missionId });
+            }
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        return Results.Created($"/api/v1/identity/users/{user.Id}",
+            new UserResponse(user.Id, user.Email!, user.IsEnabled, [request.Role], user.OrganizationUnitId, request.MissionIds?.Distinct().ToArray() ?? []));
+    }
+
+    private static async Task<IResult> MeAsync(
+        ClaimsPrincipal principal, UserManager<ApplicationUser> users, AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var id = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        var user = id is null ? null : await users.FindByIdAsync(id);
+        if (user is null) return Results.NotFound();
+        var roles = await users.GetRolesAsync(user);
+        var missions = await db.UserMissionAssignments.AsNoTracking().Where(x => x.UserId == user.Id)
+            .Select(x => x.MissionId).ToArrayAsync(cancellationToken);
+        return Results.Ok(new UserResponse(user.Id, user.Email!, user.IsEnabled, roles.ToArray(), user.OrganizationUnitId, missions));
+    }
+
+    private static IResult IdentityErrors(IdentityResult result) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = result.Errors.Select(x => x.Description).ToArray() });
+
+    private static bool IsStrongPassword(string value) =>
+        value is { Length: >= 12 and <= 128 } &&
+        value.Any(char.IsUpper) && value.Any(char.IsLower) &&
+        value.Any(char.IsDigit) && value.Any(c => !char.IsLetterOrDigit(c));
+
+    private static bool CryptographicEquals(string left, string right)
+    {
+        var a = System.Text.Encoding.UTF8.GetBytes(left);
+        var b = System.Text.Encoding.UTF8.GetBytes(right);
+        return a.Length == b.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
+    }
+}
