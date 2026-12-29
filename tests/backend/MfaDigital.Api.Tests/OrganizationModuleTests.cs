@@ -1,0 +1,113 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MfaDigital.Api.Infrastructure.Persistence;
+using Xunit;
+
+namespace MfaDigital.Api.Tests;
+
+public sealed class OrganizationModuleTests
+{
+    private static WebApplicationFactory<Program> CreateFactory() =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.RemoveAll<AppDbContext>();
+                services.AddDbContext<AppDbContext>(options =>
+                    options.UseInMemoryDatabase($"mfa-tests-{Guid.NewGuid()}"));
+            });
+        });
+
+    [Fact]
+    public async Task Organization_unit_can_be_created_and_retrieved()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var create = await client.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "HQ",
+            nameAr = "الإدارة المركزية",
+            nameEn = "Headquarters",
+            type = "Ministry",
+            parentId = (Guid?)null
+        });
+
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var created = await create.Content.ReadFromJsonAsync<CreatedOrganizationUnit>();
+        Assert.NotNull(created);
+        var read = await client.GetAsync($"/api/v1/organization-units/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+    }
+
+    [Fact]
+    public async Task Organization_unit_code_is_case_insensitively_unique()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var payload = new { code = "HQ", nameAr = "المركز", nameEn = "Headquarters", type = "Ministry", parentId = (Guid?)null };
+
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/v1/organization-units", payload)).StatusCode);
+        var duplicate = await client.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "hq", nameAr = "مركز آخر", nameEn = "Other HQ", type = "Ministry", parentId = (Guid?)null
+        });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mission_requires_an_active_organization_unit_and_valid_country_code()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var missingUnit = await client.PostAsJsonAsync("/api/v1/missions", new
+        {
+            organizationUnitId = Guid.NewGuid(), code = "EMB-001",
+            nameAr = "سفارة نموذجية", nameEn = "Sample Embassy",
+            countryCode = "US", city = "Washington"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingUnit.StatusCode);
+
+        var invalidCountry = await client.PostAsJsonAsync("/api/v1/missions", new
+        {
+            organizationUnitId = Guid.NewGuid(), code = "EMB-002",
+            nameAr = "سفارة نموذجية", nameEn = "Sample Embassy",
+            countryCode = "USA", city = "Washington"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCountry.StatusCode);
+    }
+
+    [Fact]
+    public async Task Organization_unit_with_active_missions_cannot_be_archived()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var createUnit = await client.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "HQ", nameAr = "المركز", nameEn = "Headquarters", type = "Ministry", parentId = (Guid?)null
+        });
+        var unit = await createUnit.Content.ReadFromJsonAsync<CreatedOrganizationUnit>();
+        Assert.NotNull(unit);
+
+        var createMission = await client.PostAsJsonAsync("/api/v1/missions", new
+        {
+            organizationUnitId = unit.Id, code = "MIS-001",
+            nameAr = "بعثة تجريبية", nameEn = "Sample Mission",
+            countryCode = "US", city = "Washington"
+        });
+        Assert.Equal(HttpStatusCode.Created, createMission.StatusCode);
+
+        var archive = await client.DeleteAsync($"/api/v1/organization-units/{unit.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, archive.StatusCode);
+    }
+
+    private sealed record CreatedOrganizationUnit(Guid Id);
+}

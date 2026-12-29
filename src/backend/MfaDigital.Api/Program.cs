@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MfaDigital.Api.Infrastructure.Persistence;
+using MfaDigital.Api.Modules.Missions;
+using MfaDigital.Api.Modules.Organizations;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +30,9 @@ app.MapGet("/api/v1", () => Results.Ok(new
     status = "prototype",
     notice = "Independent planning prototype; not an official government service."
 }));
+
+app.MapOrganizationEndpoints();
+app.MapMissionEndpoints();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
