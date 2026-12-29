@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity, ArrowDownLeft, ArrowUpLeft, Bell, BriefcaseBusiness, Building2,
-  CalendarDays, CheckCheck, ChevronDown, CircleHelp, Clock3, FileCheck2,
+  CalendarDays, CheckCheck, ChevronDown, Clock3, FileCheck2,
   FileText, Globe2, LayoutDashboard, MoreHorizontal, Search, Settings2,
   ShieldCheck, X, Menu
 } from "lucide-react";
@@ -80,12 +81,12 @@ export default function DashboardPage() {
     [item.id, item.service, item.serviceEn, item.mission, item.missionEn].join(" ").toLowerCase().includes(query.toLowerCase())
   ), [query]);
   const nav = [
-    { label: t.dashboard, icon: LayoutDashboard, active: true },
-    { label: t.requests, icon: FileText },
-    { label: t.cases, icon: BriefcaseBusiness },
-    { label: t.missions, icon: Building2 },
-    { label: t.notifications, icon: Bell },
-    { label: t.audit, icon: ShieldCheck },
+    { label: t.dashboard, icon: LayoutDashboard, href: "/" , active: true },
+    { label: t.requests, icon: FileText, href: "/requests" },
+    { label: t.cases, icon: BriefcaseBusiness, href: "/cases" },
+    { label: t.missions, icon: Building2, href: "/missions" },
+    { label: t.notifications, icon: Bell, href: "/notifications" },
+    { label: t.audit, icon: ShieldCheck, href: "/audit" },
   ];
   const statusLabel = (status: string) => status === "pending" ? t.pending : status === "inProgress" ? t.inProgress : t.completed;
   return <main dir={isArabic ? "rtl" : "ltr"} lang={locale} className="app-shell">
@@ -93,17 +94,17 @@ export default function DashboardPage() {
       <div className="brand"><div className="brand-mark"><Globe2 size={21}/></div><div><strong>{t.product}</strong><small>{t.eyebrow}</small></div><button className="mobile-close" onClick={() => setNavOpen(false)} aria-label="Close navigation"><X size={18}/></button></div>
       <div className="prototype-tag"><span className="pulse-dot"/>{t.prototype}</div>
       <div className="nav-caption">{isArabic ? "مساحة العمل" : "WORKSPACE"}</div>
-      <nav className="nav-list" aria-label={isArabic ? "التنقل الرئيسي" : "Main navigation"}>{nav.map(item => <button key={item.label} className={`nav-item ${item.active ? "active" : ""}`}><item.icon size={18}/><span>{item.label}</span>{item.active && <span className="nav-indicator"/>}</button>)}</nav>
-      <div className="sidebar-bottom"><button className="nav-item"><Settings2 size={18}/><span>{t.settings}</span></button><div className="profile"><div className="avatar">م</div><div className="profile-copy"><strong>{t.user}</strong><small>{t.role}</small></div><MoreHorizontal size={18}/></div></div>
+      <nav className="nav-list" aria-label={isArabic ? "التنقل الرئيسي" : "Main navigation"}>{nav.map(item => <Link key={item.label} href={item.href} className={`nav-item ${item.active ? "active" : ""}`} aria-current={item.active ? "page" : undefined}><item.icon size={18}/><span>{item.label}</span>{item.active && <span className="nav-indicator"/>}</Link>)}</nav>
+      <div className="sidebar-bottom"><Link href="/settings" className="nav-item"><Settings2 size={18}/><span>{t.settings}</span></Link><div className="profile"><div className="avatar">م</div><div className="profile-copy"><strong>{t.user}</strong><small>{t.role}</small></div><MoreHorizontal size={18}/></div></div>
     </aside>
     {navOpen && <button className="mobile-scrim" onClick={() => setNavOpen(false)} aria-label="Close menu"/>}
     <section className="main-panel">
       <header className="topbar">
         <div className="topbar-start"><button className="mobile-menu" onClick={() => setNavOpen(true)} aria-label="Open navigation"><Menu size={20}/></button><div className="breadcrumb">{t.dashboard}<span>/</span><strong>{t.overview}</strong></div></div>
-        <div className="topbar-actions"><label className="searchbox"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search}/><kbd>⌘ K</kbd></label><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button><span className="topbar-divider"/><button className="locale-button" onClick={() => setLocale(isArabic ? "en" : "ar")}><Globe2 size={16}/>{isArabic ? "EN" : "عربي"}<ChevronDown size={13}/></button></div>
+        <div className="topbar-actions"><label className="searchbox"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search}/><kbd>⌘ K</kbd></label><Link href="/notifications" className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></Link><span className="topbar-divider"/><button className="locale-button" onClick={() => setLocale(isArabic ? "en" : "ar")}><Globe2 size={16}/>{isArabic ? "EN" : "عربي"}<ChevronDown size={13}/></button></div>
       </header>
       <div className="content">
-        <div className="page-heading"><div><div className="eyebrow">{t.today} · 30 ديسمبر 2026</div><h1>{t.welcome}</h1><p>{t.overview} <span className="heading-dot"/> {t.scope}: {t.allMissions}</p></div><button className="primary-button"><CalendarDays size={16}/>{t.today}<ChevronDown size={14}/></button></div>
+        <div className="page-heading"><div><div className="eyebrow">{t.today} · 30 ديسمبر 2026</div><h1>{t.welcome}</h1><p>{t.overview} <span className="heading-dot"/> {t.scope}: {t.allMissions}</p></div><span className="primary-button date-label"><CalendarDays size={16}/>{t.today}</span></div>
         <div className="metrics-grid">
           <MetricCard label={t.totalRequests} value="1,284" delta="+12.8%" icon={FileText} accent="#65cdbd"/>
           <MetricCard label={t.openCases} value="386" delta="+4.2%" icon={BriefcaseBusiness} accent="#8eb8f0"/>
@@ -111,7 +112,7 @@ export default function DashboardPage() {
           <MetricCard label={t.delivered} value="942" delta="+8.1%" icon={CheckCheck} accent="#a99af0"/>
         </div>
         <div className="dashboard-grid">
-          <section className="panel requests-panel"><div className="panel-heading"><div><h2>{t.recent}</h2><p>{t.queueHint}</p></div><button className="text-action">{t.viewAll}<ArrowDownLeft size={15}/></button></div>
+          <section className="panel requests-panel"><div className="panel-heading"><div><h2>{t.recent}</h2><p>{t.queueHint}</p></div><Link href="/requests" className="text-action">{t.viewAll}<ArrowDownLeft size={15}/></Link></div>
             <div className="table-wrap"><table><thead><tr><th>{t.request}</th><th>{t.service}</th><th>{t.mission}</th><th>{t.status}</th><th>{t.updated}</th></tr></thead><tbody>{visibleRequests.map(item => <tr key={item.id}><td className="request-id" dir="ltr">{item.id}</td><td>{isArabic ? item.service : item.serviceEn}</td><td>{isArabic ? item.mission : item.missionEn}</td><td><Badge variant={item.status === "pending" ? "warning" : item.status === "inProgress" ? "info" : "success"} className="status-pill"><i/>{statusLabel(item.status)}</Badge></td><td className="muted-cell">{item.time}</td></tr>)}</tbody></table>{visibleRequests.length === 0 && <div className="empty-state">{t.searchEmpty}</div>}</div>
           </section>
           <section className="panel workflow-panel"><div className="panel-heading"><div><h2>{t.workload}</h2><p>{t.slaHint}</p></div><button className="icon-button" aria-label="More workflow details"><MoreHorizontal size={18}/></button></div>
@@ -122,8 +123,8 @@ export default function DashboardPage() {
           </section>
         </div>
         <div className="lower-grid">
-          <section className="panel attention-panel"><div className="panel-heading"><div><h2>{t.queue}</h2><p>{t.queueHint}</p></div><span className="count-badge">08</span></div><div className="attention-row"><span className="attention-icon amber"><Clock3 size={17}/></span><div><strong>{isArabic ? "طلبات تجاوزت 80% من SLA" : "Requests nearing SLA threshold"}</strong><small>{isArabic ? "8 عناصر تحتاج إلى متابعة" : "8 items need follow-up"}</small></div><span className="attention-number">08</span></div><div className="attention-row"><span className="attention-icon blue"><FileCheck2 size={17}/></span><div><strong>{isArabic ? "معاملات بانتظار قرار المشرف" : "Cases awaiting supervisor decision"}</strong><small>{isArabic ? "5 معاملات في قائمة الانتظار" : "5 cases in the queue"}</small></div><span className="attention-number">05</span></div><button className="secondary-button">{t.viewQueue}<ArrowDownLeft size={15}/></button></section>
-          <section className="panel outbox-panel"><div className="panel-heading"><div><h2>{t.notificationsTitle}</h2><p>{t.notificationsHint}</p></div><span className="fake-label">FAKE PROVIDER</span></div><div className="outbox-stats"><div><span className="outbox-dot pending-dot"/><small>{t.pendingDelivery}</small><strong>12</strong></div><div><span className="outbox-dot retry-dot"/><small>{t.retry}</small><strong>03</strong></div><div><span className="outbox-dot dead-dot"/><small>{t.dead}</small><strong>01</strong></div></div><div className="outbox-footer"><span><span className="pulse-dot"/>{isArabic ? "معالج الخلفية · بيانات تجريبية" : "Background worker · sandbox data"}</span><button className="text-action">{t.viewAll}<ArrowDownLeft size={14}/></button></div></section>
+          <section className="panel attention-panel"><div className="panel-heading"><div><h2>{t.queue}</h2><p>{t.queueHint}</p></div><span className="count-badge">08</span></div><div className="attention-row"><span className="attention-icon amber"><Clock3 size={17}/></span><div><strong>{isArabic ? "طلبات تجاوزت 80% من SLA" : "Requests nearing SLA threshold"}</strong><small>{isArabic ? "8 عناصر تحتاج إلى متابعة" : "8 items need follow-up"}</small></div><span className="attention-number">08</span></div><div className="attention-row"><span className="attention-icon blue"><FileCheck2 size={17}/></span><div><strong>{isArabic ? "معاملات بانتظار قرار المشرف" : "Cases awaiting supervisor decision"}</strong><small>{isArabic ? "5 معاملات في قائمة الانتظار" : "5 cases in the queue"}</small></div><span className="attention-number">05</span></div><Link href="/requests?filter=attention" className="secondary-button">{t.viewQueue}<ArrowDownLeft size={15}/></Link></section>
+          <section className="panel outbox-panel"><div className="panel-heading"><div><h2>{t.notificationsTitle}</h2><p>{t.notificationsHint}</p></div><span className="fake-label">FAKE PROVIDER</span></div><div className="outbox-stats"><div><span className="outbox-dot pending-dot"/><small>{t.pendingDelivery}</small><strong>12</strong></div><div><span className="outbox-dot retry-dot"/><small>{t.retry}</small><strong>03</strong></div><div><span className="outbox-dot dead-dot"/><small>{t.dead}</small><strong>01</strong></div></div><div className="outbox-footer"><span><span className="pulse-dot"/>{isArabic ? "معالج الخلفية · بيانات تجريبية" : "Background worker · sandbox data"}</span><Link href="/notifications" className="text-action">{t.viewAll}<ArrowDownLeft size={14}/></Link></div></section>
         </div>
         <footer className="footer"><span>{t.disclaimer}</span><span>© 2026 MFA Digital · Planning Prototype</span></footer>
       </div>
