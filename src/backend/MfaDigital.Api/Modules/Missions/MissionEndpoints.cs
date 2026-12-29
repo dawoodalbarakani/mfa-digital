@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MfaDigital.Api.Infrastructure.Persistence;
 using MfaDigital.Api.Modules.Missions.Contracts;
 using MfaDigital.Api.Modules.Missions.Domain;
+using MfaDigital.Api.Modules.Organizations.Contracts;
 using MfaDigital.Api.Modules.Organizations.Domain;
 
 namespace MfaDigital.Api.Modules.Missions;
