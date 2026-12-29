@@ -19,7 +19,7 @@ export function generateStaticParams() {
 
 export default async function ModulePage({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
-  if (!(section in modules)) notFound();
+  if (!Object.hasOwn(modules, section)) notFound();
   const moduleInfo = modules[section as keyof typeof modules];
 
   return <main dir="rtl" lang="ar" className="min-h-screen bg-[#08131f] px-5 py-10 text-slate-100 sm:px-8">
