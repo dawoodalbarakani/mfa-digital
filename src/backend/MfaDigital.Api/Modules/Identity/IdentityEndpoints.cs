@@ -143,7 +143,7 @@ public static class IdentityEndpoints
     }
 
     private static async Task<IResult> ListUsersAsync(
-        int page, int pageSize, UserManager<ApplicationUser> users, AppDbContext db,
+        int page = 1, int pageSize = 20, UserManager<ApplicationUser> users = null!, AppDbContext db = null!,
         CancellationToken cancellationToken)
     {
         if (page < 1 || pageSize is < 1 or > 100)
