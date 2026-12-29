@@ -1,0 +1,12 @@
+"use client";
+import {useState} from "react";
+import {useRouter} from "next/navigation";
+import {Button} from "@/components/ui/button";
+const transitions:Record<string,string[]>={Submitted:["UnderReview","Cancelled"],UnderReview:["AwaitingDocuments","Approved","Rejected","Cancelled"],AwaitingDocuments:["UnderReview","Cancelled"],Approved:["Completed"]};
+const labels:Record<string,string>={UnderReview:"قيد المراجعة",AwaitingDocuments:"بانتظار المستندات",Approved:"موافقة",Rejected:"رفض",Cancelled:"إلغاء",Completed:"إكمال"};
+export function ServiceRequestTransition({id,currentStatus}:{id:string;currentStatus:string}){
+ const router=useRouter();const[status,setStatus]=useState(transitions[currentStatus]?.[0]??"");const[note,setNote]=useState("");const[busy,setBusy]=useState(false);const[error,setError]=useState("");const options=transitions[currentStatus]??[];
+ if(!options.length)return <p className="text-xs text-[var(--muted-foreground)]">لا توجد انتقالات متاحة من الحالة الحالية.</p>;
+ async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");try{const response=await fetch(`/api/operations/service-requests/${id}/transitions`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status,note:note||null})});const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.message??"تعذر تحديث حالة الطلب.");router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"تعذر تحديث الطلب.");}finally{setBusy(false);}}
+ return <form onSubmit={submit} className="grid gap-3 rounded-xl border border-[var(--border)] bg-[#0e1929] p-4 sm:grid-cols-[1fr_2fr_auto] sm:items-end"><label className="text-xs text-[var(--muted-foreground)]">الحالة الجديدة<select value={status} onChange={e=>setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[#0b1524] px-3 text-sm text-[var(--foreground)]">{options.map(x=><option key={x} value={x}>{labels[x]??x}</option>)}</select></label><label className="text-xs text-[var(--muted-foreground)]">ملاحظة إجرائية (اختياري)<input value={note} onChange={e=>setNote(e.target.value)} maxLength={2000} className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[#0b1524] px-3 text-sm text-[var(--foreground)]"/></label><Button type="submit" disabled={busy||!status}>{busy?"جارٍ الحفظ...":"تحديث الحالة"}</Button>{error&&<p role="alert" className="text-sm text-rose-300 sm:col-span-3">{error}</p>}</form>;
+}
