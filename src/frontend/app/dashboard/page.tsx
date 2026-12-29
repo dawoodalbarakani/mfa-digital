@@ -1,2 +1,5 @@
-import {cookies} from "next/headers";import {redirect} from "next/navigation";import {OperationsDashboard} from "@/components/operations-dashboard";
-export default async function DashboardPage(){if(!(await cookies()).has("mfa_access"))redirect("/");return <OperationsDashboard/>;}
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { OperationsDashboard } from "@/components/operations-dashboard";
+type Result = { items: Array<{ id: string; missionId: string; eventType: string; channel: string; status: string; attemptCount: number; createdAtUtc: string; nextAttemptAtUtc?: string | null; lastError?: string | null }>; page: number; pageSize: number; total: number };
+export default async function DashboardPage(){const jar=await cookies();const access=jar.get("mfa_access")?.value;if(!access)redirect("/");const base=process.env.MFA_API_BASE_URL;if(!base)return <OperationsDashboard initialResult={null} initialError="لم يتم إعداد عنوان API."/>;const response=await fetch(new URL("/api/v1/operations/notifications/outbox?page=1&pageSize=50",base),{headers:{authorization:`Bearer ${access}`},cache:"no-store"}).catch(()=>null);if(response?.status===401)redirect("/");if(!response||!response.ok)return <OperationsDashboard initialResult={null} initialError="تعذر تحميل بيانات العمليات من API."/>;const result=await response.json() as Result;return <OperationsDashboard initialResult={result} initialError=""/>;}
