@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MfaDigital.Api.Infrastructure.Persistence;
+using MfaDigital.Api.Modules.Operations;
 using MfaDigital.Api.Modules.Operations.Domain;
 using Xunit;
 
