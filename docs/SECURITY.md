@@ -39,4 +39,6 @@ No official branding, public government service launch, production deployment, o
 - Dashboard reads aggregate counts only; MissionOfficer data is constrained by mission claims.
 - Consular-case CSV export is limited to Administrator and OrganizationManager roles and capped at 500 rows.
 - The current export contains case identifiers, mission IDs, case type, status, and timestamps only; it excludes beneficiary names, contact details, document metadata, and free-text notes.
-- Export audit recording, configurable filters, and approval workflows are not implemented yet. Do not use this prototype export for real or confidential records.
+- Successful CSV exports and SLA policy changes are recorded in an append-only application audit table. The current application exposes no update/delete endpoints for audit rows; this is not tamper-proof storage and does not prevent privileged database operators from changing records.
+- Audit access is restricted to Administrator and OrganizationManager. Audit reasons and metadata must not contain credentials, personal data, or confidential case content.
+- SLA policy configuration and monitoring are prototype-only. Policies can be global or overridden per mission; due dates are calculated from case creation time using the currently applicable policy, so policy edits can affect existing open cases. Do not use this prototype for real or confidential records.
