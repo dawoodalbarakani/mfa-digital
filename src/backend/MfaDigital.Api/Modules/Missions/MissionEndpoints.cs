@@ -11,12 +11,12 @@ public static class MissionEndpoints
 {
     public static IEndpointRouteBuilder MapMissionEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/missions").WithTags("Missions");
+        var group = app.MapGroup("/api/v1/missions").WithTags("Missions").RequireAuthorization();
         group.MapGet("/", ListAsync);
         group.MapGet("/{id:guid}", GetAsync);
-        group.MapPost("/", CreateAsync);
-        group.MapPut("/{id:guid}", UpdateAsync);
-        group.MapDelete("/{id:guid}", ArchiveAsync);
+        group.MapPost("/", CreateAsync).RequireAuthorization(policy => policy.RequireRole("Administrator", "OrganizationManager"));
+        group.MapPut("/{id:guid}", UpdateAsync).RequireAuthorization(policy => policy.RequireRole("Administrator", "OrganizationManager"));
+        group.MapDelete("/{id:guid}", ArchiveAsync).RequireAuthorization(policy => policy.RequireRole("Administrator", "OrganizationManager"));
         return app;
     }
 

@@ -10,7 +10,8 @@ public static class OrganizationEndpoints
 {
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/organization-units").WithTags("Organization units");
+        var group = app.MapGroup("/api/v1/organization-units").WithTags("Organization units")
+            .RequireAuthorization(policy => policy.RequireRole("Administrator", "OrganizationManager"));
         group.MapGet("/", ListAsync);
         group.MapGet("/{id:guid}", GetAsync);
         group.MapPost("/", CreateAsync);
