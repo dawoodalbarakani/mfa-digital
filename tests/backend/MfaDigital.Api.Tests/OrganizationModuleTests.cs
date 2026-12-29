@@ -147,6 +147,42 @@ public sealed class OrganizationModuleTests
         Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
     }
 
+    [Fact]
+    public async Task Mission_reader_can_only_list_and_read_assigned_missions()
+    {
+        using var factory = CreateFactory();
+        using var administrator = factory.CreateClient();
+        var unitResponse = await administrator.PostAsJsonAsync("/api/v1/organization-units", new
+        {
+            code = "HQ", nameAr = "المركز", nameEn = "Headquarters", type = "Ministry", parentId = (Guid?)null
+        });
+        Assert.Equal(HttpStatusCode.Created, unitResponse.StatusCode);
+        var unit = await unitResponse.Content.ReadFromJsonAsync<CreatedOrganizationUnit>();
+        Assert.NotNull(unit);
+        var firstResponse = await administrator.PostAsJsonAsync("/api/v1/missions", new
+        {
+            organizationUnitId = unit.Id, code = "MIS-101", nameAr = "بعثة أولى", nameEn = "First Mission", countryCode = "US", city = "Washington"
+        });
+        var secondResponse = await administrator.PostAsJsonAsync("/api/v1/missions", new
+        {
+            organizationUnitId = unit.Id, code = "MIS-102", nameAr = "بعثة ثانية", nameEn = "Second Mission", countryCode = "FR", city = "Paris"
+        });
+        var first = await firstResponse.Content.ReadFromJsonAsync<CreatedMission>();
+        var second = await secondResponse.Content.ReadFromJsonAsync<CreatedMission>();
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        using var reader = factory.CreateClient();
+        reader.DefaultRequestHeaders.Add("X-Test-Role", "ReadOnly");
+        reader.DefaultRequestHeaders.Add("X-Test-Mission-Id", first.Id.ToString());
+        var list = await reader.GetAsync("/api/v1/missions");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        using var document = System.Text.Json.JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        Assert.Equal(1, document.RootElement.GetProperty("items").GetArrayLength());
+        var allowed = await reader.GetAsync($"/api/v1/missions/{first.Id}");
+        var denied = await reader.GetAsync($"/api/v1/missions/{second.Id}");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
     private sealed class TestAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
@@ -154,9 +190,13 @@ public sealed class OrganizationModuleTests
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            var identity = new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()), new Claim(ClaimTypes.Role, "Administrator")],
-                "Test");
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                new(ClaimTypes.Role, Request.Headers["X-Test-Role"].FirstOrDefault() ?? "Administrator")
+            };
+            claims.AddRange(Request.Headers["X-Test-Mission-Id"].Select(id => new Claim("mission_id", id)));
+            var identity = new ClaimsIdentity(claims, "Test");
             var principal = new ClaimsPrincipal(identity);
             var ticket = new AuthenticationTicket(principal, "Test");
             return Task.FromResult(AuthenticateResult.Success(ticket));
@@ -164,4 +204,5 @@ public sealed class OrganizationModuleTests
     }
 
     private sealed record CreatedOrganizationUnit(Guid Id);
+    private sealed record CreatedMission(Guid Id);
 }
