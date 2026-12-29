@@ -32,6 +32,8 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 })
 .AddRoles<ApplicationRole>().AddEntityFrameworkStores<AppDbContext>().AddDefaultTokenProviders();
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<NotificationOutboxDispatcher>();
+builder.Services.AddSingleton<INotificationFakeProvider, FakeNotificationProvider>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options => options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration));
 builder.Services.AddAuthorization();
@@ -61,6 +63,7 @@ app.MapCitizenServiceEndpoints();
 app.MapConsularCaseEndpoints();
 app.MapOperationalEndpoints();
 app.MapSlaAuditEndpoints();
+app.MapNotificationOutboxEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.Run();

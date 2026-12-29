@@ -42,10 +42,22 @@ This module exposes aggregate operational reporting, a constrained prototype exp
 
 ## Database setup
 
-Apply SQL scripts in order: 001 identity/organization, 002 identity access, 003 citizen services, 004 consular case management, then 005 operational governance.
+Apply SQL scripts in order: 001 identity/organization, 002 identity access, 003 citizen services, 004 consular case management, 005 operational governance, then 006 notification outbox.
 
 ## Explicit limitations
 
 - No notifications are sent and no external integrations are configured.
 - No date-range or status filters are available for SLA monitoring or exports.
 - All prototype data must remain synthetic. This is not an official government system.
+
+
+## Notification outbox
+
+- `POST /api/v1/operations/notifications/outbox` — Administrator and OrganizationManager; validates the event type, channel, idempotency key, and JSON payload before persisting a Pending message.
+- `GET /api/v1/operations/notifications/outbox` — authenticated; MissionOfficer and other mission-scoped roles see only messages for their `mission_id` claims. Payload bodies are never returned.
+- `POST /api/v1/operations/notifications/outbox/{id}/dispatch` — Administrator and OrganizationManager; invokes the fake provider only.
+- Supported events: ServiceRequestCreated, ConsularCaseAssigned, ConsularCaseStatusChanged, SlaAtRisk, SlaOverdue. Supported channels: Email, Sms, Push.
+- Idempotency keys are globally unique. Repeating a key with the same event, mission, channel, and payload returns the existing message; conflicting content returns HTTP 409.
+- Delivery attempts are persisted separately. Failed attempts schedule exponential backoff (1, 2, 4, 8 minutes, capped at 60); after five attempts the message enters DeadLetter.
+- The current implementation exposes explicit dispatch for controlled testing. A continuously running worker, PostgreSQL-specific row claiming, and production provider adapters are not included.
+- The fake provider accepts without making network requests. Do not place personal or confidential data in the payload.

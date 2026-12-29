@@ -27,6 +27,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CaseActivity> CaseActivities => Set<CaseActivity>();
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<NotificationOutboxMessage> NotificationOutboxMessages => Set<NotificationOutboxMessage>();
+    public DbSet<NotificationDeliveryAttempt> NotificationDeliveryAttempts => Set<NotificationDeliveryAttempt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -185,6 +187,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasIndex(x => new { x.MissionId, x.OccurredAtUtc });
             entity.HasIndex(x => new { x.EntityType, x.EntityId, x.OccurredAtUtc });
             entity.HasIndex(x => new { x.ActorUserId, x.OccurredAtUtc });
+        });
+        modelBuilder.Entity<NotificationOutboxMessage>(entity =>
+        {
+            entity.ToTable("operations_notification_outbox");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.EventType).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Channel).HasMaxLength(16).IsRequired();
+            entity.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.PayloadJson).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(x => x.LastError).HasMaxLength(500);
+            entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.HasIndex(x => x.IdempotencyKey).IsUnique();
+            entity.HasIndex(x => new { x.MissionId, x.Status, x.CreatedAtUtc });
+        });
+        modelBuilder.Entity<NotificationDeliveryAttempt>(entity =>
+        {
+            entity.ToTable("operations_notification_delivery_attempts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ProviderName).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.Outcome).HasMaxLength(24).IsRequired();
+            entity.Property(x => x.FailureReason).HasMaxLength(500);
+            entity.HasIndex(x => new { x.NotificationOutboxMessageId, x.AttemptNumber }).IsUnique();
+            entity.HasOne<NotificationOutboxMessage>().WithMany()
+                .HasForeignKey(x => x.NotificationOutboxMessageId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CaseActivity>(entity =>
         {
