@@ -33,3 +33,10 @@ No Confidential or Restricted data is permitted in this prototype repository or 
 ## Release gate
 
 No official branding, public government service launch, production deployment, or live integration until written authorization, ownership, legal review, and security approval are established.
+
+
+## Operational reporting and exports (prototype)
+- Dashboard reads aggregate counts only; MissionOfficer data is constrained by mission claims.
+- Consular-case CSV export is limited to Administrator and OrganizationManager roles and capped at 500 rows.
+- The current export contains case identifiers, mission IDs, case type, status, and timestamps only; it excludes beneficiary names, contact details, document metadata, and free-text notes.
+- Export audit recording, configurable filters, and approval workflows are not implemented yet. Do not use this prototype export for real or confidential records.
