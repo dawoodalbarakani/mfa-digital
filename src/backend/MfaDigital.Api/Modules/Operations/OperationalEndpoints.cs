@@ -29,12 +29,12 @@ public static class OperationalEndpoints
             cases = cases.Where(item => missionIds.Contains(item.MissionId));
         }
 
-        var requestCounts = await requests.GroupBy(item => item.Status)
-            .Select(grouping => new StatusCount(grouping.Key.ToString(), grouping.Count()))
-            .OrderBy(item => item.Status).ToListAsync(ct);
-        var caseCounts = await cases.GroupBy(item => item.Status)
-            .Select(grouping => new StatusCount(grouping.Key.ToString(), grouping.Count()))
-            .OrderBy(item => item.Status).ToListAsync(ct);
+        var requestGroups = await requests.GroupBy(item => item.Status)
+            .Select(grouping => new { Status = grouping.Key, Count = grouping.Count() }).ToListAsync(ct);
+        var caseGroups = await cases.GroupBy(item => item.Status)
+            .Select(grouping => new { Status = grouping.Key, Count = grouping.Count() }).ToListAsync(ct);
+        var requestCounts = requestGroups.Select(item => new StatusCount(item.Status.ToString(), item.Count)).ToArray();
+        var caseCounts = caseGroups.Select(item => new StatusCount(item.Status.ToString(), item.Count)).ToArray();
 
         return Results.Ok(new OperationalDashboardResponse(
             new EntityStatusSummary(requestCounts.Sum(item => item.Count), requestCounts),
