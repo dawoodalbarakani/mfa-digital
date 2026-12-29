@@ -32,7 +32,8 @@ public sealed class SlaAuditTests
             missionId = (Guid?)null,
             targetHours = 72,
             warningThresholdPercent = 80,
-            enabled = true
+            enabled = true,
+            reason = "Initial prototype SLA policy"
         });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -41,7 +42,7 @@ public sealed class SlaAuditTests
         Assert.Equal(1, await db.SlaPolicies.CountAsync());
         var audit = await db.AuditEvents.SingleAsync();
         Assert.Equal(ActorId, audit.ActorUserId);
-        Assert.Equal("SlaPolicyConfigured", audit.Action);
+        Assert.Equal("SlaPolicyCreated", audit.Action);
     }
 
     [Fact]
