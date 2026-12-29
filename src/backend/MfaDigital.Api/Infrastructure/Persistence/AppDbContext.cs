@@ -43,6 +43,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasIndex(x => x.CountryCode);
             entity.HasOne(x => x.OrganizationUnit).WithMany().HasForeignKey(x => x.OrganizationUnitId).OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<ApplicationUser>()
+            .HasOne<OrganizationUnit>()
+            .WithMany()
+            .HasForeignKey(x => x.OrganizationUnitId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<UserMissionAssignment>(entity =>
         {
             entity.ToTable("identity_user_missions");
