@@ -12,6 +12,7 @@ using MfaDigital.Api.Modules.Missions;
 using MfaDigital.Api.Modules.Organizations;
 using MfaDigital.Api.Modules.CitizenServices;
 using MfaDigital.Api.Modules.ConsularCases;
+using MfaDigital.Api.Modules.Operations;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -58,6 +59,7 @@ app.MapOrganizationEndpoints();
 app.MapMissionEndpoints();
 app.MapCitizenServiceEndpoints();
 app.MapConsularCaseEndpoints();
+app.MapOperationalEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.Run();
