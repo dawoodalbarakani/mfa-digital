@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using MfaDigital.Api.Infrastructure.Persistence;
 using MfaDigital.Api.Modules.Missions.Contracts;
@@ -21,7 +22,7 @@ public static class MissionEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        AppDbContext db, int page = 1, int pageSize = 20, string? countryCode = null,
+        AppDbContext db, ClaimsPrincipal user, int page = 1, int pageSize = 20, string? countryCode = null,
         string? search = null, CancellationToken cancellationToken = default)
     {
         if (page < 1 || pageSize is < 1 or > 100)
@@ -31,6 +32,13 @@ public static class MissionEndpoints
             });
 
         var query = db.Missions.AsNoTracking().Where(x => x.Status == RecordStatus.Active);
+        if (!user.IsInRole("Administrator") && !user.IsInRole("OrganizationManager"))
+        {
+            var allowedMissionIds = user.FindAll("mission_id")
+                .Select(claim => Guid.TryParse(claim.Value, out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty).ToArray();
+            query = query.Where(x => allowedMissionIds.Contains(x.Id));
+        }
         if (!string.IsNullOrWhiteSpace(countryCode))
         {
             var country = countryCode.Trim().ToUpperInvariant();
@@ -51,9 +59,14 @@ public static class MissionEndpoints
         return Results.Ok(new PagedResponse<MissionResponse>(items, page, pageSize, total));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, ClaimsPrincipal user, CancellationToken cancellationToken)
     {
-        var item = await db.Missions.AsNoTracking().Where(x => x.Id == id && x.Status == RecordStatus.Active)
+        var canReadAll = user.IsInRole("Administrator") || user.IsInRole("OrganizationManager");
+        var assignedIds = user.FindAll("mission_id")
+            .Select(claim => Guid.TryParse(claim.Value, out var missionId) ? missionId : Guid.Empty)
+            .Where(missionId => missionId != Guid.Empty).ToArray();
+        var item = await db.Missions.AsNoTracking().Where(x => x.Id == id && x.Status == RecordStatus.Active &&
+                (canReadAll || assignedIds.Contains(x.Id)))
             .Select(x => new MissionResponse(x.Id, x.OrganizationUnitId, x.OrganizationUnit.Code,
                 x.Code, x.NameAr, x.NameEn, x.CountryCode, x.City, x.Status.ToString(),
                 x.CreatedAtUtc, x.UpdatedAtUtc)).FirstOrDefaultAsync(cancellationToken);

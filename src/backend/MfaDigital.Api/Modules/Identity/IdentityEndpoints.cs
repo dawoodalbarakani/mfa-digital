@@ -30,7 +30,7 @@ public static class IdentityEndpoints
         TokenService tokens, CancellationToken cancellationToken)
     {
         var expected = configuration["Bootstrap:Key"];
-        if (string.IsNullOrWhiteSpace(expected) || !CryptographicEquals(expected, request.BootstrapKey))
+        if (string.IsNullOrWhiteSpace(expected) || string.IsNullOrWhiteSpace(request.BootstrapKey) || !CryptographicEquals(expected, request.BootstrapKey))
             return Results.Unauthorized();
         if (await users.Users.AnyAsync(cancellationToken))
             return Results.Conflict(new { code = "bootstrap_closed", message = "Initial administrator setup has already been completed." });
@@ -57,8 +57,14 @@ public static class IdentityEndpoints
         CancellationToken cancellationToken)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
-        if (user is null || !user.IsEnabled || !await users.CheckPasswordAsync(user, request.Password))
+        if (user is null || !user.IsEnabled || await users.IsLockedOutAsync(user))
             return Results.Unauthorized();
+        if (!await users.CheckPasswordAsync(user, request.Password))
+        {
+            await users.AccessFailedAsync(user);
+            return Results.Unauthorized();
+        }
+        await users.ResetAccessFailedCountAsync(user);
         var roles = await users.GetRolesAsync(user);
         var issued = await tokens.IssueAsync(user, roles, cancellationToken);
         return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
