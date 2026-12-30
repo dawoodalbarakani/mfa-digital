@@ -47,7 +47,7 @@ public static class ConsularCaseEndpoints
     }
 
     private static async Task<IResult> ListAsync(AppDbContext db, ClaimsPrincipal user,
-        int page = 1, int pageSize = 20, string? status = null, CancellationToken ct = default)
+        int page = 1, int pageSize = 20, string? status = null, string? search = null, CancellationToken ct = default)
     {
         if (page < 1 || pageSize is < 1 or > 100)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["pagination"] = ["Page must be positive and pageSize must be between 1 and 100."] });
@@ -62,6 +62,11 @@ public static class ConsularCaseEndpoints
             if (!Enum.TryParse<ConsularCaseStatus>(status, true, out var parsed))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Unknown case status."] });
             query = query.Where(x => x.Status == parsed);
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x => x.CaseNumber.Contains(term) || x.CaseType.Contains(term));
         }
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.CreatedAtUtc).Skip((page - 1) * pageSize).Take(pageSize)
