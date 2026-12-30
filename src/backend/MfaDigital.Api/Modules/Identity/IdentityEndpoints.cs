@@ -113,7 +113,7 @@ public static class IdentityEndpoints
             return Results.Unauthorized();
 
         var user = await users.FindByIdAsync(challenge.UserId.ToString());
-        if (user is null || !user.IsEnabled || !user.TwoFactorEnabled)
+        if (user is null || !user.IsEnabled || !user.TwoFactorEnabled || await users.IsLockedOutAsync(user))
             return Results.Unauthorized();
 
         var code = request.Code.Replace(" ", string.Empty, StringComparison.Ordinal)
