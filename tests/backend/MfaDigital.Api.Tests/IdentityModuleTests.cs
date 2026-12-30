@@ -121,5 +121,69 @@ public sealed class IdentityModuleTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task User_listing_filters_by_email_and_applies_server_pagination()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var bootstrap = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new
+        {
+            bootstrapKey = BootstrapKey,
+            email = "admin@example.test",
+            password = TestPassword
+        });
+        var tokens = await bootstrap.Content.ReadFromJsonAsync<TokenDto>();
+        Assert.NotNull(tokens);
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        foreach (var email in new[] { "staff.one@example.test", "staff.two@example.test", "other@example.test" })
+        {
+            var created = await client.PostAsJsonAsync("/api/v1/identity/users", new
+            {
+                email,
+                password = TestPassword,
+                role = "MissionOfficer",
+                organizationUnitId = (Guid?)null,
+                missionIds = Array.Empty<Guid>(),
+                reason = "Create synthetic staff account"
+            });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        var response = await client.GetAsync("/api/v1/identity/users?search=STAFF&page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<UserPageDto>();
+        Assert.NotNull(page);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Single(page.Items);
+        Assert.Equal(1, page.Page);
+        Assert.Equal(1, page.PageSize);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(3, await db.AuditEvents.CountAsync(x => x.Action == "UserCreated"));
+    }
+
+    [Fact]
+    public async Task Last_active_administrator_cannot_disable_themselves()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var bootstrap = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new { bootstrapKey = BootstrapKey, email = "admin@example.test", password = TestPassword });
+        var tokens = await bootstrap.Content.ReadFromJsonAsync<TokenDto>();
+        Assert.NotNull(tokens);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        var me = await client.GetFromJsonAsync<UserDto>("/api/v1/identity/me");
+        Assert.NotNull(me);
+        var response = await client.PutAsJsonAsync($"/api/v1/identity/users/{me.Id}/access", new { isEnabled = false, role = "Administrator", organizationUnitId = (Guid?)null, missionIds = Array.Empty<Guid>(), reason = "Attempt to disable final admin" });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.AuditEvents.ToListAsync());
+    }
+
+    private sealed record UserPageDto(UserDto[] Items, int Page, int PageSize, int TotalCount);
+    private sealed record UserDto(Guid Id, string Email, bool IsEnabled, string[] Roles, Guid? OrganizationUnitId, Guid[] MissionIds);
+
     private sealed record TokenDto(string AccessToken, DateTime AccessTokenExpiresAtUtc, string RefreshToken, DateTime RefreshTokenExpiresAtUtc);
 }
