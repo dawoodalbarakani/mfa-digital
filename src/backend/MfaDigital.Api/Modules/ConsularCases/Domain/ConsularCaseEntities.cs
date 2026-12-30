@@ -86,4 +86,15 @@ public static class CaseWorkflowRules
             (ConsularCaseStatus.Approved or ConsularCaseStatus.Rejected, ConsularCaseStatus.Closed) => true,
             _ => false
         };
+
+    public static bool CanAssign(ConsularCaseStatus status) =>
+        status is ConsularCaseStatus.Open or ConsularCaseStatus.Assigned;
+
+    public static bool IsDecisionConsistent(CaseReviewOutcome? recommendation, ConsularCaseStatus decision) =>
+        (recommendation, decision) switch
+        {
+            (CaseReviewOutcome.RecommendApproval, ConsularCaseStatus.Approved) => true,
+            (CaseReviewOutcome.RecommendRejection, ConsularCaseStatus.Rejected) => true,
+            _ => false
+        };
 }

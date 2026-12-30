@@ -90,6 +90,8 @@ public static class ConsularCaseEndpoints
         if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.Unauthorized();
         var item = await db.ConsularCases.Include(x => x.Assignments).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Results.NotFound();
+        if (!CaseWorkflowRules.CanAssign(item.Status))
+            return Results.Conflict(new { code = "case_not_assignable" });
         if (!await db.Users.AnyAsync(x => x.Id == request.UserId && x.IsEnabled, ct) ||
             !await db.UserMissionAssignments.AnyAsync(x => x.UserId == request.UserId && x.MissionId == item.MissionId, ct))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["userId"] = ["Assignee must be an enabled user assigned to this mission."] });
@@ -135,10 +137,17 @@ public static class ConsularCaseEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["decision"] = ["Decision must be Approved or Rejected with notes (1-4000 chars)."] });
         var item = await db.ConsularCases.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Results.NotFound();
-        if (item.Status != ConsularCaseStatus.InReview ||
-            !await db.CaseReviews.AnyAsync(x => x.ConsularCaseId == id &&
-                (x.Outcome == CaseReviewOutcome.RecommendApproval || x.Outcome == CaseReviewOutcome.RecommendRejection), ct))
-            return Results.Conflict(new { code = "review_recommendation_required" });
+        if (item.Status != ConsularCaseStatus.InReview)
+            return Results.Conflict(new { code = "case_not_in_review" });
+
+        var latestRecommendation = await db.CaseReviews.AsNoTracking()
+            .Where(x => x.ConsularCaseId == id)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Select(x => (CaseReviewOutcome?)x.Outcome)
+            .FirstOrDefaultAsync(ct);
+        if (!CaseWorkflowRules.IsDecisionConsistent(latestRecommendation, decision))
+            return Results.Conflict(new { code = "decision_must_match_latest_recommendation" });
+
         item.Status = decision;
         item.UpdatedAtUtc = DateTime.UtcNow;
         item.Activities.Add(new CaseActivity { ActivityType = "DecisionRecorded", Description = $"{decision}: {request.Notes.Trim()}", ActorUserId = actor });
