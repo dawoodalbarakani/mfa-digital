@@ -145,7 +145,8 @@ public sealed class IdentityModuleTests
                 password = TestPassword,
                 role = "MissionOfficer",
                 organizationUnitId = (Guid?)null,
-                missionIds = Array.Empty<Guid>()
+                missionIds = Array.Empty<Guid>(),
+                reason = "Create synthetic staff account"
             });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         }
@@ -158,6 +159,27 @@ public sealed class IdentityModuleTests
         Assert.Single(page.Items);
         Assert.Equal(1, page.Page);
         Assert.Equal(1, page.PageSize);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(3, await db.AuditEvents.CountAsync(x => x.Action == "UserCreated"));
+    }
+
+    [Fact]
+    public async Task Last_active_administrator_cannot_disable_themselves()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var bootstrap = await client.PostAsJsonAsync("/api/v1/identity/bootstrap", new { bootstrapKey = BootstrapKey, email = "admin@example.test", password = TestPassword });
+        var tokens = await bootstrap.Content.ReadFromJsonAsync<TokenDto>();
+        Assert.NotNull(tokens);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        var me = await client.GetFromJsonAsync<UserDto>("/api/v1/identity/me");
+        Assert.NotNull(me);
+        var response = await client.PutAsJsonAsync($"/api/v1/identity/users/{me.Id}/access", new { isEnabled = false, role = "Administrator", organizationUnitId = (Guid?)null, missionIds = Array.Empty<Guid>(), reason = "Attempt to disable final admin" });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.AuditEvents.ToListAsync());
     }
 
     private sealed record UserPageDto(UserDto[] Items, int Page, int PageSize, int TotalCount);

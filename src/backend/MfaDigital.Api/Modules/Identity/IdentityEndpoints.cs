@@ -107,10 +107,10 @@ public static class IdentityEndpoints
 
     private static async Task<IResult> CreateUserAsync(
         CreateUserRequest request, UserManager<ApplicationUser> users,
-        AppDbContext db, CancellationToken cancellationToken)
+        AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || !IsStrongPassword(request.Password) ||
-            !SupportedRoles.Contains(request.Role, StringComparer.Ordinal))
+            !SupportedRoles.Contains(request.Role, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500)
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
                 ["user"] = ["Email, strong password, and a supported role are required."]
@@ -121,9 +121,13 @@ public static class IdentityEndpoints
             Email = request.Email.Trim(),
             OrganizationUnitId = request.OrganizationUnitId
         };
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
+        if (request.OrganizationUnitId is Guid unitId && !await db.OrganizationUnits.AnyAsync(x => x.Id == unitId && x.Status == MfaDigital.Api.Modules.Organizations.Domain.RecordStatus.Active, cancellationToken))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["organizationUnitId"] = ["Active organization unit was not found."] });
         var result = await users.CreateAsync(user, request.Password);
         if (!result.Succeeded) return IdentityErrors(result);
-        await users.AddToRoleAsync(user, request.Role);
+        var roleResult = await users.AddToRoleAsync(user, request.Role);
+        if (!roleResult.Succeeded) { await users.DeleteAsync(user); return IdentityErrors(roleResult); }
         if (request.MissionIds is not null)
         {
             foreach (var missionId in request.MissionIds.Distinct())
@@ -138,6 +142,8 @@ public static class IdentityEndpoints
             }
             await db.SaveChangesAsync(cancellationToken);
         }
+        db.AuditEvents.Add(new MfaDigital.Api.Modules.Operations.Domain.AuditEvent { ActorUserId = actorId, Action = "UserCreated", EntityType = "ApplicationUser", EntityId = user.Id, MissionId = request.MissionIds?.Distinct().Count() == 1 ? request.MissionIds.Distinct().Single() : null, Reason = request.Reason.Trim(), CorrelationId = http.TraceIdentifier });
+        await db.SaveChangesAsync(cancellationToken);
         return Results.Created($"/api/v1/identity/users/{user.Id}",
             new UserResponse(user.Id, user.Email!, user.IsEnabled, [request.Role], user.OrganizationUnitId, request.MissionIds?.Distinct().ToArray() ?? []));
     }
@@ -177,10 +183,11 @@ public static class IdentityEndpoints
 
     private static async Task<IResult> UpdateUserAccessAsync(
         Guid id, UpdateUserAccessRequest request, UserManager<ApplicationUser> users,
-        AppDbContext db, CancellationToken cancellationToken)
+        AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken cancellationToken)
     {
-        if (!SupportedRoles.Contains(request.Role, StringComparer.Ordinal))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["role"] = ["Unsupported role."] });
+        if (!SupportedRoles.Contains(request.Role, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["role"] = ["A supported role and an audit reason (1-500 characters) are required."] });
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Results.Unauthorized();
 
         var user = await users.FindByIdAsync(id.ToString());
         if (user is null) return Results.NotFound();
@@ -197,6 +204,12 @@ public static class IdentityEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["missionIds"] = ["One or more missions do not exist or are inactive."] });
 
         var currentRoles = await users.GetRolesAsync(user);
+        if (currentRoles.Contains("Administrator", StringComparer.Ordinal) && (!request.IsEnabled || request.Role != "Administrator"))
+        {
+            var otherAdmins = await users.GetUsersInRoleAsync("Administrator");
+            if (!otherAdmins.Any(x => x.IsEnabled && x.Id != user.Id))
+                return Results.Conflict(new { code = "last_administrator", message = "لا يمكن تعطيل أو خفض صلاحية آخر مدير نظام نشط." });
+        }
         var removeResult = await users.RemoveFromRolesAsync(user, currentRoles);
         if (!removeResult.Succeeded) return IdentityErrors(removeResult);
         var addResult = await users.AddToRoleAsync(user, request.Role);
@@ -215,6 +228,7 @@ public static class IdentityEndpoints
         var activeTokens = await db.RefreshTokens.Where(x => x.UserId == user.Id && x.RevokedAtUtc == null)
             .ToListAsync(cancellationToken);
         foreach (var token in activeTokens) token.RevokedAtUtc = DateTime.UtcNow;
+        db.AuditEvents.Add(new MfaDigital.Api.Modules.Operations.Domain.AuditEvent { ActorUserId = actorId, Action = "UserAccessUpdated", EntityType = "ApplicationUser", EntityId = user.Id, MissionId = missionIds.Length == 1 ? missionIds[0] : null, Reason = request.Reason.Trim(), CorrelationId = http.TraceIdentifier });
         await db.SaveChangesAsync(cancellationToken);
 
         return Results.Ok(new UserResponse(user.Id, user.Email ?? string.Empty, user.IsEnabled,
