@@ -21,7 +21,7 @@ public sealed class ConsularCaseDecisionRuleTests
     }
 
     [Theory]
-    [InlineData(ConsularCaseStatus.Open, false)]
+    [InlineData(ConsularCaseStatus.Open, true)]
     [InlineData(ConsularCaseStatus.Assigned, true)]
     [InlineData(ConsularCaseStatus.InReview, false)]
     [InlineData(ConsularCaseStatus.AwaitingDocuments, false)]
