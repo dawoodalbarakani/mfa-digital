@@ -109,6 +109,9 @@ public sealed class IdentityModuleTests
         Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
         var refresh = await client.PostAsJsonAsync("/api/v1/identity/refresh", new { refreshToken = tokens.RefreshToken });
         Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+
+        var access = await client.GetAsync("/api/v1/identity/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, access.StatusCode);
     }
 
     [Fact]
