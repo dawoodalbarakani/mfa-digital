@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using System.Threading.RateLimiting;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MfaDigital.Api.Infrastructure.Persistence;
@@ -36,7 +37,36 @@ builder.Services.AddScoped<NotificationOutboxDispatcher>();
 builder.Services.AddSingleton<INotificationFakeProvider, FakeNotificationProvider>();
 builder.Services.AddHostedService<NotificationOutboxWorker>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options => options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration));
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = TokenService.ValidationParameters(builder.Configuration);
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
+                    !Guid.TryParse(principal?.FindFirstValue("sid"), out var familyId))
+                {
+                    context.Fail("The access token has no valid session identity.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var now = DateTime.UtcNow;
+                var sessionActive = await db.RefreshTokens.AnyAsync(
+                    token => token.UserId == userId && token.FamilyId == familyId &&
+                             token.RevokedAtUtc == null && token.ExpiresAtUtc > now,
+                    context.HttpContext.RequestAborted);
+                var userEnabled = await db.Users.AnyAsync(
+                    user => user.Id == userId && user.IsEnabled,
+                    context.HttpContext.RequestAborted);
+
+                if (!sessionActive || !userEnabled)
+                    context.Fail("The access token session is no longer active.");
+            }
+        };
+    });
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
