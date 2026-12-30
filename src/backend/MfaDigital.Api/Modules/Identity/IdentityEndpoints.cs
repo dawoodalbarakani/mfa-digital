@@ -127,8 +127,19 @@ public static class IdentityEndpoints
             return Results.Unauthorized();
         }
 
-        challenge.UsedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
+        var consumedAt = DateTime.UtcNow;
+        if (db.Database.IsRelational())
+        {
+            var consumed = await db.MfaLoginChallenges
+                .Where(x => x.Id == challenge.Id && x.UsedAtUtc == null && x.ExpiresAtUtc > consumedAt)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.UsedAtUtc, consumedAt), cancellationToken);
+            if (consumed != 1) return Results.Unauthorized();
+        }
+        else
+        {
+            challenge.UsedAtUtc = consumedAt;
+            await db.SaveChangesAsync(cancellationToken);
+        }
         await users.ResetAccessFailedCountAsync(user);
         var roles = await users.GetRolesAsync(user);
         var issued = await tokens.IssueAsync(user, roles, cancellationToken);
@@ -176,30 +187,67 @@ public static class IdentityEndpoints
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken)) return Results.Unauthorized();
         var hash = TokenService.Hash(request.RefreshToken);
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
         if (stored is null) return Results.Unauthorized();
 
+        var now = DateTime.UtcNow;
         if (stored.RevokedAtUtc is not null)
         {
-            var familyTokens = await db.RefreshTokens
-                .Where(x => x.FamilyId == stored.FamilyId && x.RevokedAtUtc == null)
-                .ToListAsync(cancellationToken);
-            foreach (var token in familyTokens) token.RevokedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(cancellationToken);
+            if (db.Database.IsRelational())
+            {
+                await db.RefreshTokens.Where(x => x.FamilyId == stored.FamilyId && x.RevokedAtUtc == null)
+                    .ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAtUtc, now), cancellationToken);
+            }
+            else
+            {
+                var familyTokens = await db.RefreshTokens
+                    .Where(x => x.FamilyId == stored.FamilyId && x.RevokedAtUtc == null)
+                    .ToListAsync(cancellationToken);
+                foreach (var token in familyTokens) token.RevokedAtUtc = now;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return Results.Unauthorized();
         }
-        if (stored.ExpiresAtUtc <= DateTime.UtcNow) return Results.Unauthorized();
+        if (stored.ExpiresAtUtc <= now) return Results.Unauthorized();
 
         var user = await users.FindByIdAsync(stored.UserId.ToString());
         if (user is null || !user.IsEnabled) return Results.Unauthorized();
 
-        stored.RevokedAtUtc = DateTime.UtcNow;
+        if (db.Database.IsRelational())
+        {
+            var claimed = await db.RefreshTokens
+                .Where(x => x.Id == stored.Id && x.RevokedAtUtc == null && x.ExpiresAtUtc > now)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAtUtc, now), cancellationToken);
+            if (claimed != 1)
+            {
+                var current = await db.RefreshTokens.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Id == stored.Id, cancellationToken);
+                if (current?.RevokedAtUtc is not null)
+                {
+                    await db.RefreshTokens.Where(x => x.FamilyId == stored.FamilyId && x.RevokedAtUtc == null)
+                        .ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAtUtc, now), cancellationToken);
+                }
+                if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                return Results.Unauthorized();
+            }
+            stored.RevokedAtUtc = now;
+        }
+        else
+        {
+            stored.RevokedAtUtc = now;
+        }
+
         var roles = await users.GetRolesAsync(user);
         var issued = await tokens.IssueAsync(user, roles, cancellationToken, stored.FamilyId);
         stored.ReplacedByTokenId = await db.RefreshTokens
             .Where(x => x.UserId == user.Id && x.TokenHash == TokenService.Hash(issued.Refresh))
             .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
     }
 
@@ -346,11 +394,21 @@ public static class IdentityEndpoints
         if (activeMissionCount != missionIds.Length)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["missionIds"] = ["One or more missions do not exist or are inactive."] });
 
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (db.Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(72619403821)", cancellationToken);
+
         var currentRoles = await users.GetRolesAsync(user);
         if (currentRoles.Contains("Administrator", StringComparer.Ordinal) && (!request.IsEnabled || request.Role != "Administrator"))
         {
-            var otherAdmins = await users.GetUsersInRoleAsync("Administrator");
-            if (!otherAdmins.Any(x => x.IsEnabled && x.Id != user.Id))
+            var activeAdministratorCount = await (from account in db.Users
+                join userRole in db.UserRoles on account.Id equals userRole.UserId
+                join role in db.Roles on userRole.RoleId equals role.Id
+                where role.Name == "Administrator" && account.IsEnabled
+                select account.Id).Distinct().CountAsync(cancellationToken);
+            if (activeAdministratorCount <= 1)
                 return Results.Conflict(new { code = "last_administrator", message = "لا يمكن تعطيل أو خفض صلاحية آخر مدير نظام نشط." });
         }
         var removeResult = await users.RemoveFromRolesAsync(user, currentRoles);
@@ -373,6 +431,7 @@ public static class IdentityEndpoints
         foreach (var token in activeTokens) token.RevokedAtUtc = DateTime.UtcNow;
         db.AuditEvents.Add(new MfaDigital.Api.Modules.Operations.Domain.AuditEvent { ActorUserId = actorId, Action = "UserAccessUpdated", EntityType = "ApplicationUser", EntityId = user.Id, MissionId = missionIds.Length == 1 ? missionIds[0] : null, Reason = request.Reason.Trim(), CorrelationId = http.TraceIdentifier });
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return Results.Ok(new UserResponse(user.Id, user.Email ?? string.Empty, user.IsEnabled,
             [request.Role], user.OrganizationUnitId, missionIds));
