@@ -143,7 +143,7 @@ public static class IdentityEndpoints
     }
 
     private static async Task<IResult> ListUsersAsync(
-        UserManager<ApplicationUser> users, AppDbContext db, int page = 1, int pageSize = 20,
+        UserManager<ApplicationUser> users, AppDbContext db, int page = 1, int pageSize = 20, string? search = null,
         CancellationToken cancellationToken = default)
     {
         if (page < 1 || pageSize is < 1 or > 100)
@@ -152,7 +152,13 @@ public static class IdentityEndpoints
                 ["pagination"] = ["Page must be positive and pageSize must be between 1 and 100."]
             });
 
-        var query = users.Users.AsNoTracking().OrderBy(x => x.Email);
+        var query = users.Users.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var normalizedSearch = search.Trim().ToLowerInvariant();
+            query = query.Where(x => x.Email != null && x.Email.ToLower().Contains(normalizedSearch));
+        }
+        query = query.OrderBy(x => x.Email);
         var total = await query.CountAsync(cancellationToken);
         var pageUsers = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         var ids = pageUsers.Select(x => x.Id).ToArray();
