@@ -270,7 +270,18 @@ public static class IdentityEndpoints
             return Results.Unauthorized();
         var currentSessionId = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : Guid.Empty;
         var now = DateTime.UtcNow;
-        var sessions = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == userId)
+        var tokenRows = await db.RefreshTokens.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .Select(x => new
+            {
+                x.FamilyId,
+                x.CreatedAtUtc,
+                x.RevokedAtUtc,
+                x.ExpiresAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        var sessions = tokenRows
             .GroupBy(x => x.FamilyId)
             .Select(group => new SessionResponse(
                 group.Key,
@@ -279,7 +290,7 @@ public static class IdentityEndpoints
                 group.Any(x => x.RevokedAtUtc == null && x.ExpiresAtUtc > now),
                 group.Key == currentSessionId))
             .OrderByDescending(x => x.LastActivityAtUtc)
-            .ToListAsync(cancellationToken);
+            .ToArray();
         return Results.Ok(sessions);
     }
 
