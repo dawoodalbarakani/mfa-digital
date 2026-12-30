@@ -120,7 +120,7 @@ public static class IdentityEndpoints
             .Replace("-", string.Empty, StringComparison.Ordinal);
         var valid = await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code);
         if (!valid)
-            valid = await users.RedeemTwoFactorRecoveryCodeAsync(user, code);
+            valid = (await users.RedeemTwoFactorRecoveryCodeAsync(user, code)).Succeeded;
         if (!valid)
         {
             await users.AccessFailedAsync(user);
