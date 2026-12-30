@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MfaDigital.Api.Infrastructure.Persistence;
@@ -11,14 +12,20 @@ namespace MfaDigital.Api.Modules.Identity;
 public static class IdentityEndpoints
 {
     private static readonly string[] SupportedRoles = ["Administrator", "OrganizationManager", "MissionOfficer", "ReadOnly"];
+    private static readonly TimeSpan MfaChallengeLifetime = TimeSpan.FromMinutes(5);
 
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/identity").WithTags("Identity");
         group.MapPost("/bootstrap", BootstrapAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
+        group.MapPost("/login/2fa", CompleteTwoFactorLoginAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
+        group.MapPost("/mfa/setup", SetupAuthenticatorAsync).RequireAuthorization();
+        group.MapPost("/mfa/enable", EnableAuthenticatorAsync).RequireAuthorization();
+        group.MapGet("/sessions", ListSessionsAsync).RequireAuthorization();
+        group.MapDelete("/sessions/{familyId:guid}", RevokeSessionAsync).RequireAuthorization();
         group.MapPost("/users", CreateUserAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
         group.MapGet("/users", ListUsersAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
         group.MapPut("/users/{id:guid}/access", UpdateUserAccessAsync).RequireAuthorization(policy => policy.RequireRole("Administrator"));
@@ -49,13 +56,14 @@ public static class IdentityEndpoints
         var user = new ApplicationUser { UserName = request.Email.Trim(), Email = request.Email.Trim(), EmailConfirmed = true };
         var created = await users.CreateAsync(user, request.Password);
         if (!created.Succeeded) return IdentityErrors(created);
-        await users.AddToRoleAsync(user, "Administrator");
+        var roleResult = await users.AddToRoleAsync(user, "Administrator");
+        if (!roleResult.Succeeded) return IdentityErrors(roleResult);
         var issued = await tokens.IssueAsync(user, ["Administrator"], cancellationToken);
         return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
     }
 
     private static async Task<IResult> LoginAsync(
-        LoginRequest request, UserManager<ApplicationUser> users, TokenService tokens,
+        LoginRequest request, UserManager<ApplicationUser> users, AppDbContext db, TokenService tokens,
         CancellationToken cancellationToken)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
@@ -66,10 +74,100 @@ public static class IdentityEndpoints
             await users.AccessFailedAsync(user);
             return Results.Unauthorized();
         }
+
+        if (user.TwoFactorEnabled)
+        {
+            var challengeToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
+                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            db.MfaLoginChallenges.Add(new MfaLoginChallenge
+            {
+                UserId = user.Id,
+                TokenHash = TokenService.Hash(challengeToken),
+                ExpiresAtUtc = DateTime.UtcNow.Add(MfaChallengeLifetime)
+            });
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(new
+            {
+                twoFactorRequired = true,
+                challengeToken,
+                expiresAtUtc = DateTime.UtcNow.Add(MfaChallengeLifetime)
+            });
+        }
+
         await users.ResetAccessFailedCountAsync(user);
         var roles = await users.GetRolesAsync(user);
         var issued = await tokens.IssueAsync(user, roles, cancellationToken);
         return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> CompleteTwoFactorLoginAsync(
+        TwoFactorLoginRequest request, AppDbContext db, UserManager<ApplicationUser> users,
+        TokenService tokens, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.ChallengeToken) || string.IsNullOrWhiteSpace(request.Code))
+            return Results.Unauthorized();
+
+        var hash = TokenService.Hash(request.ChallengeToken);
+        var challenge = await db.MfaLoginChallenges.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
+        if (challenge is null || challenge.UsedAtUtc is not null || challenge.ExpiresAtUtc <= DateTime.UtcNow)
+            return Results.Unauthorized();
+
+        var user = await users.FindByIdAsync(challenge.UserId.ToString());
+        if (user is null || !user.IsEnabled || !user.TwoFactorEnabled)
+            return Results.Unauthorized();
+
+        var code = request.Code.Replace(" ", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal);
+        var valid = await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code);
+        if (!valid)
+            valid = await users.RedeemTwoFactorRecoveryCodeAsync(user, code);
+        if (!valid)
+        {
+            await users.AccessFailedAsync(user);
+            return Results.Unauthorized();
+        }
+
+        challenge.UsedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        await users.ResetAccessFailedCountAsync(user);
+        var roles = await users.GetRolesAsync(user);
+        var issued = await tokens.IssueAsync(user, roles, cancellationToken);
+        return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> SetupAuthenticatorAsync(
+        ClaimsPrincipal principal, UserManager<ApplicationUser> users, CancellationToken cancellationToken)
+    {
+        var user = await CurrentUserAsync(principal, users);
+        if (user is null) return Results.Unauthorized();
+        var key = await users.GetAuthenticatorKeyAsync(user);
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            var reset = await users.ResetAuthenticatorKeyAsync(user);
+            if (!reset.Succeeded) return IdentityErrors(reset);
+            key = await users.GetAuthenticatorKeyAsync(user);
+        }
+        var issuer = "MFA Digital";
+        var label = Uri.EscapeDataString($"{issuer}:{user.Email}");
+        var uri = $"otpauth://totp/{label}?secret={Uri.EscapeDataString(key!)}&issuer={Uri.EscapeDataString(issuer)}&digits=6&period=30";
+        return Results.Ok(new { sharedKey = key, authenticatorUri = uri });
+    }
+
+    private static async Task<IResult> EnableAuthenticatorAsync(
+        EnableAuthenticatorRequest request, ClaimsPrincipal principal, UserManager<ApplicationUser> users,
+        CancellationToken cancellationToken)
+    {
+        var user = await CurrentUserAsync(principal, users);
+        if (user is null) return Results.Unauthorized();
+        var code = request.Code.Replace(" ", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal);
+        if (!await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["رمز المصادقة غير صحيح أو منتهي الصلاحية."] });
+
+        var enabled = await users.SetTwoFactorEnabledAsync(user, true);
+        if (!enabled.Succeeded) return IdentityErrors(enabled);
+        var recoveryCodes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+        return Results.Ok(new { enabled = true, recoveryCodes = recoveryCodes ?? [] });
     }
 
     private static async Task<IResult> RefreshAsync(
@@ -79,14 +177,25 @@ public static class IdentityEndpoints
         if (string.IsNullOrWhiteSpace(request.RefreshToken)) return Results.Unauthorized();
         var hash = TokenService.Hash(request.RefreshToken);
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
-        if (stored is null || stored.RevokedAtUtc is not null || stored.ExpiresAtUtc <= DateTime.UtcNow)
+        if (stored is null) return Results.Unauthorized();
+
+        if (stored.RevokedAtUtc is not null)
+        {
+            var familyTokens = await db.RefreshTokens
+                .Where(x => x.FamilyId == stored.FamilyId && x.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
+            foreach (var token in familyTokens) token.RevokedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
             return Results.Unauthorized();
+        }
+        if (stored.ExpiresAtUtc <= DateTime.UtcNow) return Results.Unauthorized();
 
         var user = await users.FindByIdAsync(stored.UserId.ToString());
         if (user is null || !user.IsEnabled) return Results.Unauthorized();
+
         stored.RevokedAtUtc = DateTime.UtcNow;
         var roles = await users.GetRolesAsync(user);
-        var issued = await tokens.IssueAsync(user, roles, cancellationToken);
+        var issued = await tokens.IssueAsync(user, roles, cancellationToken, stored.FamilyId);
         stored.ReplacedByTokenId = await db.RefreshTokens
             .Where(x => x.UserId == user.Id && x.TokenHash == TokenService.Hash(issued.Refresh))
             .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
@@ -98,9 +207,43 @@ public static class IdentityEndpoints
         ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var active = await db.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAtUtc == null)
-            .ToListAsync(cancellationToken);
+        var sessionId = Guid.TryParse(principal.FindFirstValue("sid"), out var parsed) ? parsed : (Guid?)null;
+        var active = await db.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAtUtc == null &&
+            (sessionId == null || x.FamilyId == sessionId)).ToListAsync(cancellationToken);
         foreach (var token in active) token.RevokedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ListSessionsAsync(
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Results.Unauthorized();
+        var currentSessionId = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : Guid.Empty;
+        var now = DateTime.UtcNow;
+        var sessions = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == userId)
+            .GroupBy(x => x.FamilyId)
+            .Select(group => new SessionResponse(
+                group.Key,
+                group.Min(x => x.CreatedAtUtc),
+                group.Max(x => x.CreatedAtUtc),
+                group.Any(x => x.RevokedAtUtc == null && x.ExpiresAtUtc > now),
+                group.Key == currentSessionId))
+            .OrderByDescending(x => x.LastActivityAtUtc)
+            .ToListAsync(cancellationToken);
+        return Results.Ok(sessions);
+    }
+
+    private static async Task<IResult> RevokeSessionAsync(
+        Guid familyId, ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Results.Unauthorized();
+        var tokens = await db.RefreshTokens.Where(x => x.UserId == userId && x.FamilyId == familyId &&
+            x.RevokedAtUtc == null).ToListAsync(cancellationToken);
+        if (tokens.Count == 0) return Results.NotFound();
+        foreach (var token in tokens) token.RevokedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
@@ -248,6 +391,12 @@ public static class IdentityEndpoints
         return Results.Ok(new UserResponse(user.Id, user.Email!, user.IsEnabled, roles.ToArray(), user.OrganizationUnitId, missions));
     }
 
+    private static Task<ApplicationUser?> CurrentUserAsync(ClaimsPrincipal principal, UserManager<ApplicationUser> users)
+    {
+        var id = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        return id is null ? Task.FromResult<ApplicationUser?>(null) : users.FindByIdAsync(id);
+    }
+
     private static IResult IdentityErrors(IdentityResult result) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = result.Errors.Select(x => x.Description).ToArray() });
 
@@ -260,6 +409,6 @@ public static class IdentityEndpoints
     {
         var a = System.Text.Encoding.UTF8.GetBytes(left);
         var b = System.Text.Encoding.UTF8.GetBytes(right);
-        return a.Length == b.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
+        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
     }
 }
