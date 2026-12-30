@@ -19,10 +19,11 @@ public sealed class TokenService(IConfiguration configuration, AppDbContext db)
     private static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(14);
 
     public async Task<(string Access, DateTime AccessExpiry, string Refresh, DateTime RefreshExpiry)> IssueAsync(
-        ApplicationUser user, IList<string> roles, CancellationToken cancellationToken)
+        ApplicationUser user, IList<string> roles, CancellationToken cancellationToken, Guid? familyId = null)
     {
         var now = DateTime.UtcNow;
         var accessExpiry = now.Add(AccessLifetime);
+        var sessionId = familyId ?? Guid.NewGuid();
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_signingKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var claims = new List<Claim>
@@ -30,7 +31,8 @@ public sealed class TokenService(IConfiguration configuration, AppDbContext db)
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Email, user.Email ?? string.Empty)
+            new(ClaimTypes.Email, user.Email ?? string.Empty),
+            new("sid", sessionId.ToString())
         };
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
         var missionIds = await db.UserMissionAssignments.AsNoTracking()
@@ -46,6 +48,7 @@ public sealed class TokenService(IConfiguration configuration, AppDbContext db)
         db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
+            FamilyId = sessionId,
             TokenHash = Hash(refresh),
             ExpiresAtUtc = refreshExpiry
         });
