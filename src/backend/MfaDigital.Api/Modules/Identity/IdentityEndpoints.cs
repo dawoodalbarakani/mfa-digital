@@ -22,6 +22,7 @@ public static class IdentityEndpoints
         group.MapPost("/login/2fa", CompleteTwoFactorLoginAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting("identity-auth");
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
+        group.MapGet("/mfa/status", GetMfaStatusAsync).RequireAuthorization();
         group.MapPost("/mfa/setup", SetupAuthenticatorAsync).RequireAuthorization();
         group.MapPost("/mfa/enable", EnableAuthenticatorAsync).RequireAuthorization();
         group.MapGet("/sessions", ListSessionsAsync).RequireAuthorization();
@@ -133,6 +134,13 @@ public static class IdentityEndpoints
         var roles = await users.GetRolesAsync(user);
         var issued = await tokens.IssueAsync(user, roles, cancellationToken);
         return Results.Ok(new TokenResponse(issued.Access, issued.AccessExpiry, issued.Refresh, issued.RefreshExpiry));
+    }
+
+    private static async Task<IResult> GetMfaStatusAsync(
+        ClaimsPrincipal principal, UserManager<ApplicationUser> users)
+    {
+        var user = await CurrentUserAsync(principal, users);
+        return user is null ? Results.Unauthorized() : Results.Ok(new { enabled = user.TwoFactorEnabled });
     }
 
     private static async Task<IResult> SetupAuthenticatorAsync(
